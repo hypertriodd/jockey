@@ -39,6 +39,27 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(reads,1)
     }
 
+    func testIdlePolicyDefaultsToFiveMinutes() {
+        XCTAssertEqual(IdlePolicy.defaultMinutes,5)
+        XCTAssertNil(IdlePolicy.limit(minutes:0))
+        XCTAssertEqual(IdlePolicy.limit(minutes:5),300)
+        XCTAssertEqual(IdlePolicy.remaining(idle:250,minutes:5),50)
+        XCTAssertTrue(IdlePolicy.choices.contains(IdlePolicy.defaultMinutes))
+    }
+    func testOutputAndTypingMarkActivityButSilenceDoesNot() async throws {
+        let view = terminal()
+        let start = view.lastActivity
+        view.start(executable:"/bin/sh",args:["-c","sleep 0.5; echo output; sleep 2"])
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        let afterOutput = view.lastActivity
+        XCTAssertGreaterThan(afterOutput,start)
+        try await Task.sleep(nanoseconds:1_000_000_000)
+        XCTAssertEqual(view.lastActivity,afterOutput)
+        view.send(source:view,data:ArraySlice(Array("x".utf8)))
+        XCTAssertGreaterThan(view.lastActivity,afterOutput)
+        view.terminate()
+    }
+
     func testProcessGetsEnvironmentAndOutputArrives() async throws {
         setenv("JOCKEY_TEST_AGENT","agent-marker",1)
         defer { unsetenv("JOCKEY_TEST_AGENT") }

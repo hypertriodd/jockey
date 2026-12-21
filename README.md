@@ -128,6 +128,10 @@ Open a host's Edit menu and choose Session handling. Existing and new hosts inhe
 
 Connection timeout covers the initial connection and SSH handshake. The keepalive timer requests a reply after a period with no incoming data. An unreachable peer is normally detected in roughly 90 seconds with the preset. A healthy idle session can remain open. Server-enforced logouts, VPN disconnections and computer sleep can still end sessions. This is not automatic reconnection.
 
+## Idle sessions
+
+SSH, SFTP and SCP tabs close by themselves after 5 minutes with no typing and no output, so a forgotten tab does not keep a connection open. Choose Never, 5, 15, 30, 60 or 120 minutes from **Idle close** at the bottom of the sidebar; the setting is saved on this Mac and applies to all hosts. Program output counts as activity, so `tail -f`, `top` or a running copy keep the tab open; SSH keepalive probes do not. A banner appears over the terminal a minute before closing; choose **Keep open** or type anything to reset the timer. Closing ends the connection like Close Session, so unsaved work in a remote editor is lost. Local shells and serial consoles never close automatically. After the Mac sleeps longer than the limit, remote tabs close on wake.
+
 ## Host groups and scrollback
 
 Use the Group field in a host editor to enter a new folder name or choose one that exists. Expand or collapse each group with its chevron. The plus button creates a host in that group. Use the host menu to move an entry. Search displays matches across groups and clearing it restores the previous collapse state.

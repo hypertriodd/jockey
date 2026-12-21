@@ -9,6 +9,8 @@ final class Session: Identifiable {
     let title: String
     let isSSH: Bool
     let isSerial: Bool
+    /// SSH, SFTP and SCP tabs close after the idle limit; local shells and serial consoles stay open.
+    let closesWhenIdle: Bool
     let transfer: FileTransfer?
     var tabName: String
     let credential: Credential?
@@ -20,6 +22,7 @@ final class Session: Identifiable {
     init(device: String, baud: Int, helper: String) {
         transfer = nil
         isSerial = true
+        closesWhenIdle = false
         tabName = device + " · " + String(baud)
         title = device + " · " + String(baud)
         isSSH = false
@@ -29,6 +32,7 @@ final class Session: Identifiable {
     init(transfer job: FileTransfer, arguments: [String]) {
         transfer = job
         isSerial = false
+        closesWhenIdle = true
         isSSH = false
         credential = Credential(host:job.host)
         title = job.method.rawValue + " · " + job.host.title
@@ -40,6 +44,7 @@ final class Session: Identifiable {
     init(_ host: Profile?, sftp: Bool) {
         transfer = nil
         isSerial = false
+        closesWhenIdle = host != nil
         isSSH = host != nil && !sftp
         credential = host.map { Credential(host:$0) }
         title = (sftp ? "SFTP · " : "") + (host?.title ?? "Local shell")
@@ -81,6 +86,8 @@ struct Workspace: View {
     @AppStorage("appearance.palette") private var palette: WorkPalette = .blueGrey
     @AppStorage("sidebar.visible") private var sidebarVisible = true
     @AppStorage("sidebar.width") private var sidebarWidth = 270.0
+    @AppStorage("session.idleMinutes") private var idleMinutes = IdlePolicy.defaultMinutes
+    @State private var clock = Date()
     @StateObject private var book = HostBook()
     @State private var files: FileTransfer?
     @State private var query = ""
@@ -156,6 +163,32 @@ struct Workspace: View {
             alert.runModal()
         }
     }
+    /// Closes remote tabs with no typing and no output for the chosen time.
+    func closeIdleSessions() {
+        guard let limit = IdlePolicy.limit(minutes:idleMinutes) else { return }
+        for t in tabs where t.closesWhenIdle && t.view.running && clock.timeIntervalSince(t.view.lastActivity) >= limit {
+            close(t)
+        }
+    }
+    @ViewBuilder func idleBanner(_ t: Session) -> some View {
+        if t.closesWhenIdle, t.view.running,
+           let left = IdlePolicy.remaining(idle:clock.timeIntervalSince(t.view.lastActivity),minutes:idleMinutes),
+           left <= IdlePolicy.warning {
+            HStack(spacing:10) {
+                Image(systemName:"timer").foregroundColor(palette.warning)
+                Text("No activity · closing in " + String(max(0,Int(left.rounded(.up)))) + " s").foregroundColor(palette.text)
+                Button("Keep open") {
+                    t.view.markActive()
+                    clock = Date()
+                    t.view.window?.makeFirstResponder(t.view)
+                }.buttonStyle(PaletteButton(palette:palette))
+            }
+            .padding(.horizontal,12).padding(.vertical,8)
+            .background(palette.panel,in:RoundedRectangle(cornerRadius:8))
+            .overlay(RoundedRectangle(cornerRadius:8).stroke(palette.warning.opacity(0.5)))
+            .padding(10)
+        }
+    }
     func close(_ t: Session) {
         t.chat.cancel()
         t.view.terminate()
@@ -215,6 +248,19 @@ struct Workspace: View {
                 } label: {
                     SidebarRowBody(palette:palette) { Label(palette.rawValue,systemImage:"paintpalette") }
                 }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).help("Color theme")
+                Menu {
+                    Picker("Close idle SSH tabs after",selection:$idleMinutes) {
+                        ForEach(IdlePolicy.choices,id:\.self) { minutes in
+                            Text(IdlePolicy.label(minutes)).tag(minutes)
+                        }
+                    }.pickerStyle(.inline)
+                } label: {
+                    SidebarRowBody(palette:palette) {
+                        Label(idleMinutes == 0 ? "Idle close off" : "Idle close · " + String(idleMinutes) + " min",
+                              systemImage:"timer")
+                    }
+                }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
+                    .help("Close SSH, SFTP and SCP tabs after this long with no typing and no output")
             }.buttonStyle(SidebarRow(palette:palette))
         }.padding(18).background(palette.sidebar)
     }
@@ -226,6 +272,8 @@ struct Workspace: View {
                 ConsoleActions(session:t,duplicate:{ duplicate(t) },
                                fill:{ fill(t,$0) },close:{ close(t) }).id(t.id.uuidString)
                 Console(session:t).id(t.id)
+                    // Overlay, not a row: resizing the terminal would make the shell redraw and reset the timer.
+                    .overlay(alignment:.top) { idleBanner(t) }
                 ChatDock(chat:t.chat) {
                     t.view.window?.makeFirstResponder(t.view)
                 }.id(t.id.uuidString + "-chat")
@@ -283,6 +331,13 @@ struct Workspace: View {
             while !Task.isCancelled {
                 book.refresh()
                 do { try await Task.sleep(nanoseconds: 20_000_000_000) } catch { break }
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+                clock = Date()
+                closeIdleSessions()
             }
         }
         .sheet(item:$files) { job in

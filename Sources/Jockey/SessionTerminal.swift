@@ -68,6 +68,12 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         send(txt:Self.pasteText(text,bracketed:getTerminal().bracketedPasteMode))
     }
 
+    // MARK: Idle tracking
+
+    /// Last keyboard input or program output, used to close forgotten sessions.
+    private(set) var lastActivity = Date()
+    func markActive() { lastActivity = Date() }
+
     // MARK: Automatic password login
 
     /// Waiting to answer the first OpenSSH password prompt of this connection.
@@ -108,6 +114,7 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         recentOutput = []
         guard let password = pending.password(), !password.isEmpty else { return }
         process?.send(data:ArraySlice(Array(password) + [13]))
+        markActive()
     }
 
     static func safeLink(_ link: String) -> URL? {
@@ -117,7 +124,10 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
     }
 
     // MARK: TerminalViewDelegate
-    func send(source: TerminalView, data: ArraySlice<UInt8>) { process?.send(data:data) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        markActive()
+        process?.send(data:data)
+    }
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         guard running, let process, process.childfd >= 0 else { return }
         var size = windowSize()
@@ -167,10 +177,27 @@ private final class ProcessRelay: LocalProcessDelegate {
     func dataReceived(slice: ArraySlice<UInt8>) {
         MainActor.assumeIsolated {
             view?.feed(byteArray:slice)
+            view?.markActive()
             view?.watchForPasswordPrompt(slice)
         }
     }
     func getWindowSize() -> winsize {
         MainActor.assumeIsolated { view?.windowSize() ?? winsize() }
     }
+}
+
+/// Closing forgotten remote sessions after a period with no typing and no output.
+enum IdlePolicy {
+    /// Minutes offered in the sidebar; 0 means never.
+    static let choices = [0,5,15,30,60,120]
+    static let defaultMinutes = 5
+    /// A banner with Keep open appears this long before a session closes.
+    static let warning: TimeInterval = 60
+
+    static func limit(minutes: Int) -> TimeInterval? { minutes > 0 ? TimeInterval(minutes) * 60 : nil }
+    /// Seconds left before closing, or nil when idle closing is off.
+    static func remaining(idle: TimeInterval, minutes: Int) -> TimeInterval? {
+        limit(minutes:minutes).map { $0 - idle }
+    }
+    static func label(_ minutes: Int) -> String { minutes == 0 ? "Never" : String(minutes) + " minutes" }
 }

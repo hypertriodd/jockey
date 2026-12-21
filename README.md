@@ -1,5 +1,5 @@
 # Jockey for macOS 13+
-## Build Jockey 1.22
+## Build Jockey 1.23
 
 1. Extract the entire archive to a writable folder. Quit any previous copy of Jockey or Cove.
 2. Open Terminal, type `cd ` with a trailing space, drag the extracted Jockey folder into the window and press Return.

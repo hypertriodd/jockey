@@ -32,10 +32,12 @@ cd "$(mktemp -d)"
 printf '[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=Jockey Local Signing\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
 openssl req -x509 -newkey rsa:3072 -nodes -keyout k.pem -out c.pem -days 3650 -config c.cnf
 P=$(openssl rand -hex 16); openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -name "Jockey Local Signing" -out id.p12 -passout pass:$P
-security import id.p12 -k ~/Library/Keychains/login.keychain-db -P "$P" -T /usr/bin/codesign
+security import id.p12 -k ~/Library/Keychains/login.keychain-db -P "$P"
 rm -f k.pem id.p12
 ```
-`security find-identity -p codesigning` lists it as CSSMERR_TP_NOT_TRUSTED, which is expected for a self-signed certificate and does not stop signing. Releases must be built on a Mac that has this certificate, or installed copies lose the stable identity.
+`security find-identity -p codesigning` lists it as CSSMERR_TP_NOT_TRUSTED, which is expected for a self-signed certificate and does not stop signing.
+
+Keep the private key behind a confirmation: anything that can sign as Jockey can read Jockey's saved passwords without a Keychain prompt. In Keychain Access open the **login** keychain, **Keys**, double-click the private key **Jockey Local Signing**, open **Access Control**, choose **Confirm before allowing access**, tick **Ask for Keychain password**, remove every app from the list (codesign, security) and **Save Changes**. Each build then asks once for your login password; choose **Allow**, never Always Allow. Releases must be built on a Mac that has this certificate, or installed copies lose the stable identity.
 
 ### Upgrading from Cove
 Keep old folders as backups. Use a new private folder for future sync. The app retains the local.cove.ssh bundle identifier, preference keys, Keychain service and Cove- JSON file prefix for compatibility. Earlier Keychain items may still display the old name. Reauthorize Keychain access if macOS prompts. Avoid running both versions at the same time.

@@ -25,8 +25,6 @@ done
 xcrun clang -O2 -Wall -mmacosx-version-min=13.0 Helpers/serial.c -o "$app/Contents/MacOS/JockeySerial"
 # Sign with the local "Jockey Local Signing" certificate when this Mac has it, so
 # Keychain keeps trusting Jockey across rebuilds. Otherwise sign ad hoc.
-# The key should require confirmation (see README), so macOS asks for the
-# login password here: choose Allow, not Always Allow.
 identity=$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"Jockey Local Signing"/{split($0,a," "); print a[2]; exit}')
 sign=${identity:--}
 [[ -n "$identity" ]] && echo "Signing with Jockey Local Signing ($identity)" || echo "Signing ad hoc (no Jockey Local Signing certificate)"
@@ -39,8 +37,7 @@ if [[ ! -f Resources/AppIcon.icns || Helpers/MakeIcon.swift -nt Resources/AppIco
 fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Info.plist "$app/Contents/Info.plist"
-# One codesign run signs the helper first, then the app that seals it, so a
-# signing key that requires confirmation asks only once per build.
+# One codesign run signs the helper first, then the app that seals it.
 codesign --force --sign "$sign" "$app/Contents/MacOS/JockeySerial" "$app"
 codesign --verify "$app"
 [[ -n "${JOCKEY_NO_OPEN:-}" ]] || open "$app"

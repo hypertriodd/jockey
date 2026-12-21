@@ -7,7 +7,7 @@ cask "jockey" do
   desc "SSH, SFTP and serial console manager"
   homepage "https://github.com/hypertriodd/jockey"
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Jockey.app"
 

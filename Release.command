@@ -43,7 +43,7 @@ cask "jockey" do
   desc "SSH, SFTP and serial console manager"
   homepage "https://github.com/$repo"
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Jockey.app"
 

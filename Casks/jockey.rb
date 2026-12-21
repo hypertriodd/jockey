@@ -2,13 +2,7 @@ cask "jockey" do
   version "1.21"
   sha256 "11a01a348e7ac4274314a084f6f6c9012df876d79c4dfe08fbb425fefa1189fc"
 
-  # Private repository: release assets are fetched through the API with a token.
-  # Set HOMEBREW_GITHUB_API_TOKEN to a read-only fine-grained token (see the README).
-  url "https://api.github.com/repos/hypertriodd/jockey/releases/assets/916813144",
-      header: [
-        "Accept: application/octet-stream",
-        "Authorization: Bearer #{ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", "")}",
-      ]
+  url "https://github.com/hypertriodd/jockey/releases/download/v#{version}/Jockey-#{version}.dmg"
   name "Jockey"
   desc "SSH, SFTP and serial console manager"
   homepage "https://github.com/hypertriodd/jockey"

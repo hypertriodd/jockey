@@ -5,9 +5,7 @@
 # Needs: gh logged in with push access, a clean working tree, and the version in
 # Info.plist (CFBundleShortVersionString) raised for each new release.
 #
-# Installing on a Mac (the repository is private, so brew needs a token that can read it):
-#   HOMEBREW_GITHUB_API_TOKEN: fine-grained token, this repository only, Contents read-only,
-#   kept in Keychain and loaded from ~/.zshrc (see README, "Read-only download token")
+# Installing on a Mac:
 #   brew tap hypertriodd/jockey https://github.com/hypertriodd/jockey
 #   brew trust hypertriodd/jockey
 #   brew install --cask hypertriodd/jockey/jockey
@@ -33,7 +31,6 @@ sha=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
 
 gh release create "$tag" "$dmg" "dist/Jockey-$version.pkg" --repo "$repo" --target "$(git rev-parse HEAD)" \
     --title "Jockey $version" --notes "Install with Homebrew: brew install --cask hypertriodd/jockey/jockey (see README), or download the .dmg / .pkg below."
-asset=$(gh api "repos/$repo/releases/tags/$tag" --jq ".assets[] | select(.name == \"Jockey-$version.dmg\") | .id")
 
 mkdir -p Casks
 cat > Casks/jockey.rb <<EOF
@@ -41,13 +38,7 @@ cask "jockey" do
   version "$version"
   sha256 "$sha"
 
-  # Private repository: release assets are fetched through the API with a token.
-  # Set HOMEBREW_GITHUB_API_TOKEN to a read-only fine-grained token (see the README).
-  url "https://api.github.com/repos/$repo/releases/assets/$asset",
-      header: [
-        "Accept: application/octet-stream",
-        "Authorization: Bearer #{ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", "")}",
-      ]
+  url "https://github.com/$repo/releases/download/v#{version}/Jockey-#{version}.dmg"
   name "Jockey"
   desc "SSH, SFTP and serial console manager"
   homepage "https://github.com/$repo"

@@ -68,6 +68,15 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertTrue(text(view).contains("got:none"))
     }
 
+    func testSetFrameSizeResizesTheTerminal() {
+        let view = terminal()
+        let rows = view.getTerminal().rows
+        view.setFrameSize(NSSize(width:800,height:200))
+        XCTAssertLessThan(view.getTerminal().rows,rows)
+        view.setFrameSize(NSSize(width:800,height:500))
+        XCTAssertEqual(view.getTerminal().rows,rows)
+    }
+
     func testProcessGetsEnvironmentAndOutputArrives() async throws {
         setenv("JOCKEY_TEST_AGENT","agent-marker",1)
         defer { unsetenv("JOCKEY_TEST_AGENT") }

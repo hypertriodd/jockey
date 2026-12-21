@@ -68,6 +68,21 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         send(txt:Self.pasteText(text,bracketed:getTerminal().bracketedPasteMode))
     }
 
+    // MARK: Size
+
+    /// SwiftTerm resizes the terminal only when `frame` is assigned. AppKit layout can
+    /// call setFrameSize directly, which left the terminal at its old rows and columns:
+    /// the remote shell got the wrong size and partial redraws landed on the wrong
+    /// rows until the window was resized. Route those calls through `frame`.
+    private var syncingSize = false
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard !syncingSize else { return }
+        syncingSize = true
+        frame = NSRect(origin:frame.origin,size:newSize)
+        syncingSize = false
+    }
+
     // MARK: Idle tracking
 
     /// Last keyboard input or program output, used to close forgotten sessions.

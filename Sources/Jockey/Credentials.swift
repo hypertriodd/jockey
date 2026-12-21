@@ -12,6 +12,8 @@ struct Credential {
     }
     func write(_ password: String) throws { try item.write(password) }
     func read() throws -> Data { try item.read() }
+    /// Whether a password is saved, without reading it (no Keychain access prompt).
+    var exists: Bool { item.exists }
     func remove() throws { try item.remove() }
 }
 
@@ -43,6 +45,12 @@ struct LocalSecret {
     func remove() throws {
         let result = SecItemDelete(query as CFDictionary)
         if result != errSecItemNotFound { try check(result) }
+    }
+    var exists: Bool {
+        var request = query
+        request[kSecReturnAttributes as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        return SecItemCopyMatching(request as CFDictionary,nil) == errSecSuccess
     }
     func read() throws -> Data {
         var request = query

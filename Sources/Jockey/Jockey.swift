@@ -58,9 +58,11 @@ final class Session: Identifiable {
         guard let credential else { return }
         let h = credential.host
         view.fillPasswordAutomatically(login:h.login,address:h.address) {
-            // Only ask for Touch ID when there is a saved password to use.
-            guard let data = try? credential.read() else { return nil }
-            return await PasswordGate.shared.authorize("log in to " + h.login + "@" + h.address + " with the saved password") ? data : nil
+            // Touch ID first, and only when a password is saved; read it only after approval.
+            guard credential.exists,
+                  await PasswordGate.shared.authorize("log in to " + h.login + "@" + h.address + " with the saved password")
+            else { return nil }
+            return try? credential.read()
         }
     }
 }
@@ -94,8 +96,7 @@ struct JockeySettings: View {
         Form {
             Section("Saved passwords") {
                 Toggle("Confirm with Touch ID before using a saved password",isOn:$touchID)
-                    .onChange(of:touchID) { _ in PasswordGate.shared.forget() }
-                Text("Asked when Jockey logs in or fills a saved password. One approval lasts 5 minutes and ends when the Mac sleeps or locks. Without Touch ID, your Mac password is used.")
+                Text("Asked every time Jockey logs in or fills a saved password. Without Touch ID, your Mac password is used.")
                     .font(.callout).foregroundColor(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Section("Idle sessions") {
@@ -175,9 +176,10 @@ struct Workspace: View {
         if PasswordGate.enabled {
             // Touch ID replaces the confirmation dialog; the person still presses Return.
             Task { @MainActor in
-                guard let data = try? credential.read() else { noSavedPassword(); return }
+                guard credential.exists else { noSavedPassword(); return }
                 guard await PasswordGate.shared.authorize("fill the saved password for " + h.login + "@" + h.address + " into the terminal"),
                       active == t.id else { return }
+                guard let data = try? credential.read() else { noSavedPassword(); return }
                 t.view.send(source:t.view,data:ArraySlice(data))
                 t.view.window?.makeFirstResponder(t.view)
             }

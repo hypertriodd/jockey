@@ -60,6 +60,22 @@ final class SessionTerminalTests: XCTestCase {
         view.terminate()
     }
 
+    func testTouchIDApprovalLastsFiveMinutes() {
+        let now = Date()
+        XCTAssertEqual(PasswordGate.window,300)
+        XCTAssertFalse(PasswordGate.isFresh(approvedAt:nil,now:now))
+        XCTAssertTrue(PasswordGate.isFresh(approvedAt:now.addingTimeInterval(-299),now:now))
+        XCTAssertFalse(PasswordGate.isFresh(approvedAt:now.addingTimeInterval(-300),now:now))
+        XCTAssertFalse(PasswordGate.isFresh(approvedAt:now.addingTimeInterval(10),now:now))
+    }
+    func testDeniedApprovalTypesNothing() async throws {
+        let view = terminal()
+        view.fillPasswordAutomatically(login:"tester",address:"example.test") { nil }
+        view.start(executable:"/bin/sh",args:["-c","printf \"tester@example.test's password: \"; read -t 2 a; echo got:${a:-none}"])
+        try await waitFor { self.text(view).contains("got:") && !view.running }
+        XCTAssertTrue(text(view).contains("got:none"))
+    }
+
     func testProcessGetsEnvironmentAndOutputArrives() async throws {
         setenv("JOCKEY_TEST_AGENT","agent-marker",1)
         defer { unsetenv("JOCKEY_TEST_AGENT") }

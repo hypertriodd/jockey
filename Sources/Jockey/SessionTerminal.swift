@@ -79,7 +79,7 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
     /// Waiting to answer the first OpenSSH password prompt of this connection.
     private struct PendingLogin {
         let prompt: String
-        let password: () -> Data?
+        let password: @MainActor () async -> Data?
         let deadline: Date
     }
     private var pendingLogin: PendingLogin?
@@ -89,7 +89,7 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
     /// login and address within the first two minutes. Other prompts (sudo, su, ssh to
     /// another host, key passphrases) are ignored, and a rejected password is not
     /// retried, so a wrong saved password cannot lock the account.
-    func fillPasswordAutomatically(login: String, address: String, password: @escaping () -> Data?) {
+    func fillPasswordAutomatically(login: String, address: String, password: @escaping @MainActor () async -> Data?) {
         guard !login.isEmpty, !address.isEmpty else { return }
         pendingLogin = PendingLogin(prompt:(login + "@" + address).lowercased(),password:password,
                                     deadline:Date().addingTimeInterval(120))
@@ -112,9 +112,13 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         guard Self.isPasswordPrompt(String(decoding:recentOutput,as:UTF8.self),target:pending.prompt) else { return }
         pendingLogin = nil
         recentOutput = []
-        guard let password = pending.password(), !password.isEmpty else { return }
-        process?.send(data:ArraySlice(Array(password) + [13]))
-        markActive()
+        // The provider may wait for Touch ID; SSH keeps waiting at its prompt meanwhile.
+        Task { @MainActor [weak self] in
+            guard let password = await pending.password(), !password.isEmpty,
+                  let self, self.running else { return }
+            self.process?.send(data:ArraySlice(Array(password) + [13]))
+            self.markActive()
+        }
     }
 
     static func safeLink(_ link: String) -> URL? {

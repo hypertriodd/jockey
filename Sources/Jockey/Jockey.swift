@@ -56,8 +56,11 @@ final class Session: Identifiable {
     /// Answers the first OpenSSH password prompt with the password saved for this host, if any.
     private func armPasswordLogin() {
         guard let credential else { return }
-        view.fillPasswordAutomatically(login:credential.host.login,address:credential.host.address) {
-            try? credential.read()
+        let h = credential.host
+        view.fillPasswordAutomatically(login:h.login,address:h.address) {
+            // Only ask for Touch ID when there is a saved password to use.
+            guard let data = try? credential.read() else { return nil }
+            return await PasswordGate.shared.authorize("log in to " + h.login + "@" + h.address + " with the saved password") ? data : nil
         }
     }
 }
@@ -79,6 +82,28 @@ struct JockeyApp: App {
         Window("#Jockey", id:"main") { Workspace().preferredColorScheme(.dark) }
             .defaultSize(width:1080,height:680)
             .commands { CommandGroup(replacing: .newItem) {} }
+        Settings { JockeySettings().preferredColorScheme(.dark) }
+    }
+}
+
+/// Jockey ▸ Settings… (⌘,)
+struct JockeySettings: View {
+    @AppStorage(PasswordGate.settingKey) private var touchID = true
+    @AppStorage("session.idleMinutes") private var idleMinutes = IdlePolicy.defaultMinutes
+    var body: some View {
+        Form {
+            Section("Saved passwords") {
+                Toggle("Confirm with Touch ID before using a saved password",isOn:$touchID)
+                    .onChange(of:touchID) { _ in PasswordGate.shared.forget() }
+                Text("Asked when Jockey logs in or fills a saved password. One approval lasts 5 minutes and ends when the Mac sleeps or locks. Without Touch ID, your Mac password is used.")
+                    .font(.callout).foregroundColor(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            Section("Idle sessions") {
+                Picker("Close idle SSH, SFTP and SCP tabs after",selection:$idleMinutes) {
+                    ForEach(IdlePolicy.choices,id:\.self) { Text(IdlePolicy.label($0)).tag($0) }
+                }
+            }
+        }.formStyle(.grouped).frame(width:480)
     }
 }
 
@@ -146,9 +171,20 @@ struct Workspace: View {
         launch(t.credential?.host, sftp:t.credential != nil && !t.isSSH)
     }
     func fill(_ t: Session, _ credential: Credential) {
+        let h = credential.host
+        if PasswordGate.enabled {
+            // Touch ID replaces the confirmation dialog; the person still presses Return.
+            Task { @MainActor in
+                guard let data = try? credential.read() else { noSavedPassword(); return }
+                guard await PasswordGate.shared.authorize("fill the saved password for " + h.login + "@" + h.address + " into the terminal"),
+                      active == t.id else { return }
+                t.view.send(source:t.view,data:ArraySlice(data))
+                t.view.window?.makeFirstResponder(t.view)
+            }
+            return
+        }
         let prompt = NSAlert()
         prompt.messageText = "Fill the password prompt?"
-        let h = credential.host
         prompt.informativeText = h.login + "@" + h.address + "  port " + h.port + "\nOnly fill a verified SSH password prompt. A shell or other program could display or log the password. Press Return yourself."
         prompt.addButton(withTitle:"Fill password")
         prompt.addButton(withTitle:"Cancel")
@@ -157,12 +193,13 @@ struct Workspace: View {
             let data = try credential.read()
             t.view.send(source:t.view,data:ArraySlice(data))
             t.view.window?.makeFirstResponder(t.view)
-        } catch {
-            let alert = NSAlert()
-            alert.messageText = "No accessible password for this connection"
-            alert.informativeText = "Edit this host to save a password or allow Keychain access."
-            alert.runModal()
-        }
+        } catch { noSavedPassword() }
+    }
+    func noSavedPassword() {
+        let alert = NSAlert()
+        alert.messageText = "No accessible password for this connection"
+        alert.informativeText = "Edit this host to save a password or allow Keychain access."
+        alert.runModal()
     }
     /// Closes remote tabs with no typing and no output for the chosen time.
     func closeIdleSessions() {

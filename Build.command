@@ -23,7 +23,12 @@ for resource in "$bin"/*.bundle; do
     if [[ -d "$resource" ]]; then ditto "$resource" "$app/Contents/Resources/$(basename "$resource")"; fi
 done
 xcrun clang -O2 -Wall -mmacosx-version-min=13.0 Helpers/serial.c -o "$app/Contents/MacOS/JockeySerial"
-codesign --force --sign - "$app/Contents/MacOS/JockeySerial"
+# Sign with the local "Jockey Local Signing" certificate when this Mac has it, so
+# Keychain keeps trusting Jockey across rebuilds. Otherwise sign ad hoc.
+identity=$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"Jockey Local Signing"/{split($0,a," "); print a[2]; exit}')
+sign=${identity:--}
+[[ -n "$identity" ]] && echo "Signing with Jockey Local Signing ($identity)" || echo "Signing ad hoc (no Jockey Local Signing certificate)"
+codesign --force --sign "$sign" "$app/Contents/MacOS/JockeySerial"
 # App icon: redraw only when the drawing code changes.
 if [[ ! -f Resources/AppIcon.icns || Helpers/MakeIcon.swift -nt Resources/AppIcon.icns ]]; then
     iconset="$(mktemp -d)/AppIcon.iconset"
@@ -33,6 +38,6 @@ if [[ ! -f Resources/AppIcon.icns || Helpers/MakeIcon.swift -nt Resources/AppIco
 fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Info.plist "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
+codesign --force --sign "$sign" "$app"
 codesign --verify "$app"
 [[ -n "${JOCKEY_NO_OPEN:-}" ]] || open "$app"

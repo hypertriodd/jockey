@@ -23,6 +23,20 @@ brew install --cask hypertriodd/jockey/jockey
 
 Update later with `brew update && brew upgrade --cask jockey`. `brew uninstall --cask jockey` removes the app (`--zap` also deletes its preferences; Keychain items stay).
 
+### Stable signing on this Mac
+Without an Apple Developer ID, macOS identifies an ad-hoc signed app by its build hash, so every new version asks again for Keychain access to saved passwords (often twice: Always Allow, then the login password). To avoid that, Build.command signs with a self-signed code-signing certificate named **Jockey Local Signing** when it is in your login keychain, and falls back to ad-hoc signing otherwise. Keychain then trusts any build signed with that certificate, so after one last Always Allow, upgrades no longer prompt. It does not replace notarization: other Macs still need right-click → Open for the .dmg or .pkg.
+
+Create it once (keep the private key only in your keychain):
+```
+cd "$(mktemp -d)"
+printf '[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ext\n[dn]\nCN=Jockey Local Signing\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > c.cnf
+openssl req -x509 -newkey rsa:3072 -nodes -keyout k.pem -out c.pem -days 3650 -config c.cnf
+P=$(openssl rand -hex 16); openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -name "Jockey Local Signing" -out id.p12 -passout pass:$P
+security import id.p12 -k ~/Library/Keychains/login.keychain-db -P "$P" -T /usr/bin/codesign
+rm -f k.pem id.p12
+```
+`security find-identity -p codesigning` lists it as CSSMERR_TP_NOT_TRUSTED, which is expected for a self-signed certificate and does not stop signing. Releases must be built on a Mac that has this certificate, or installed copies lose the stable identity.
+
 ### Upgrading from Cove
 Keep old folders as backups. Use a new private folder for future sync. The app retains the local.cove.ssh bundle identifier, preference keys, Keychain service and Cove- JSON file prefix for compatibility. Earlier Keychain items may still display the old name. Reauthorize Keychain access if macOS prompts. Avoid running both versions at the same time.
 

@@ -68,6 +68,48 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         send(txt:Self.pasteText(text,bracketed:getTerminal().bracketedPasteMode))
     }
 
+    // MARK: Automatic password login
+
+    /// Waiting to answer the first OpenSSH password prompt of this connection.
+    private struct PendingLogin {
+        let prompt: String
+        let password: () -> Data?
+        let deadline: Date
+    }
+    private var pendingLogin: PendingLogin?
+    private var recentOutput: [UInt8] = []
+
+    /// Types `password` followed by Return once, when OpenSSH asks for exactly this
+    /// login and address within the first two minutes. Other prompts (sudo, su, ssh to
+    /// another host, key passphrases) are ignored, and a rejected password is not
+    /// retried, so a wrong saved password cannot lock the account.
+    func fillPasswordAutomatically(login: String, address: String, password: @escaping () -> Data?) {
+        guard !login.isEmpty, !address.isEmpty else { return }
+        pendingLogin = PendingLogin(prompt:(login + "@" + address).lowercased(),password:password,
+                                    deadline:Date().addingTimeInterval(120))
+    }
+
+    /// True when the last line of `output` is OpenSSH's password prompt for `target`
+    /// ("user@host"): "user@host's password:" or keyboard-interactive "(user@host) Password:".
+    static func isPasswordPrompt(_ output: String, target: String) -> Bool {
+        // Split on scalars: Swift treats "\r\n" as one Character.
+        let last = output.components(separatedBy:.newlines).last ?? ""
+        let line = last.trimmingCharacters(in:.whitespaces).lowercased()
+        return line == target + "'s password:" || line == "(" + target + ") password:"
+    }
+
+    fileprivate func watchForPasswordPrompt(_ data: ArraySlice<UInt8>) {
+        guard let pending = pendingLogin else { return }
+        guard Date() < pending.deadline else { pendingLogin = nil; recentOutput = []; return }
+        recentOutput.append(contentsOf:data)
+        if recentOutput.count > 1024 { recentOutput.removeFirst(recentOutput.count - 1024) }
+        guard Self.isPasswordPrompt(String(decoding:recentOutput,as:UTF8.self),target:pending.prompt) else { return }
+        pendingLogin = nil
+        recentOutput = []
+        guard let password = pending.password(), !password.isEmpty else { return }
+        process?.send(data:ArraySlice(Array(password) + [13]))
+    }
+
     static func safeLink(_ link: String) -> URL? {
         guard let url = URL(string:link), let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }
@@ -123,7 +165,10 @@ private final class ProcessRelay: LocalProcessDelegate {
         process = nil
     }
     func dataReceived(slice: ArraySlice<UInt8>) {
-        MainActor.assumeIsolated { view?.feed(byteArray:slice) }
+        MainActor.assumeIsolated {
+            view?.feed(byteArray:slice)
+            view?.watchForPasswordPrompt(slice)
+        }
     }
     func getWindowSize() -> winsize {
         MainActor.assumeIsolated { view?.windowSize() ?? winsize() }

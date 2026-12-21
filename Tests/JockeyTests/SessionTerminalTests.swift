@@ -15,6 +15,30 @@ final class SessionTerminalTests: XCTestCase {
         SessionTerminal(frame:NSRect(x:0,y:0,width:800,height:500))
     }
 
+    func testPasswordPromptMatchesOnlyThisLoginAndAddress() {
+        let target = "penjaga@103.104.138.40"
+        XCTAssertTrue(SessionTerminal.isPasswordPrompt("banner\r\npenjaga@103.104.138.40's password: ",target:target))
+        XCTAssertTrue(SessionTerminal.isPasswordPrompt("(penjaga@103.104.138.40) Password: ",target:target))
+        XCTAssertFalse(SessionTerminal.isPasswordPrompt("root@103.104.138.40's password: ",target:target))
+        XCTAssertFalse(SessionTerminal.isPasswordPrompt("penjaga@10.0.0.9's password: ",target:target))
+        XCTAssertFalse(SessionTerminal.isPasswordPrompt("[sudo] password for penjaga: ",target:target))
+        XCTAssertFalse(SessionTerminal.isPasswordPrompt("Password: ",target:target))
+        XCTAssertFalse(SessionTerminal.isPasswordPrompt("Enter passphrase for key '/Users/x/.ssh/id_ed25519': ",target:target))
+        XCTAssertFalse(SessionTerminal.isPasswordPrompt("penjaga@103.104.138.40's password: \r\n[penjaga@jump ~]$ ",target:target))
+    }
+    func testSavedPasswordIsTypedOnceAtThePrompt() async throws {
+        let view = terminal()
+        var reads = 0
+        view.fillPasswordAutomatically(login:"tester",address:"example.test") { reads += 1; return Data("s3cret".utf8) }
+        let script = "printf \"tester@example.test's password: \"; read a; echo got:$a; " +
+                     "printf \"tester@example.test's password: \"; read -t 1 b; echo second:${b:-none}"
+        view.start(executable:"/bin/sh",args:["-c",script])
+        try await waitFor { self.text(view).contains("second:") && !view.running }
+        XCTAssertTrue(text(view).contains("got:s3cret"))
+        XCTAssertTrue(text(view).contains("second:none"))
+        XCTAssertEqual(reads,1)
+    }
+
     func testProcessGetsEnvironmentAndOutputArrives() async throws {
         setenv("JOCKEY_TEST_AGENT","agent-marker",1)
         defer { unsetenv("JOCKEY_TEST_AGENT") }

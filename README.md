@@ -72,7 +72,11 @@ Verify with a disposable file by uploading, downloading it under a second name, 
 
 ## Credentials
 
-Enter a username and password in the host editor to save a password to the local Keychain. A blank password keeps any entry for this exact host ID, address, username and port. Only use Fill password when you have verified the SSH destination and see its password prompt. Confirm, then press Return. This sends text directly to the terminal, which can expose it if used at a shell or untrusted prompt. Passwords with control characters are unsupported. Key passphrases still use SSH prompts or the SSH agent.
+Enter a username and password in the host editor to save a password to the local Keychain. A blank password keeps any entry for this exact host ID, address, username and port.
+
+**Automatic login.** When a saved password exists, SSH, SFTP and SCP sessions type it and press Return at OpenSSH's prompt for exactly this login and address (`user@host's password:` or `(user@host) Password:`), within two minutes of connecting. It is sent once per session: if the server rejects it, SSH asks again and you type the password yourself, so a wrong saved password cannot lock the account. Prompts from sudo, su, key passphrases or SSH to another host are never answered. Hosts reached through an SSH config alias may show a different name in the prompt; use Fill password there.
+
+**Fill password.** Only use Fill password when you have verified the SSH destination and see its password prompt. Confirm, then press Return. This sends text directly to the terminal, which can expose it if used at a shell or untrusted prompt. Passwords with control characters are unsupported. Key passphrases still use SSH prompts or the SSH agent.
 
 Forget saved password removes the current destination's local entry immediately. Use it before deleting a host or changing its details. Old entries including those for remotely deleted hosts may remain in Keychain Access under Jockey. Rebuilds may prompt for Keychain authorization.
 

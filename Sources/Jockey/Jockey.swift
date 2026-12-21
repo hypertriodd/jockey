@@ -34,6 +34,7 @@ final class Session: Identifiable {
         title = job.method.rawValue + " · " + job.host.title
         tabName = title
         let script = #" "$@"; rc=$?; if [ "$rc" -eq 0 ]; then echo 'Transfer complete.'; else echo "Transfer failed (exit $rc)."; fi; exit "$rc" "#
+        armPasswordLogin()
         view.start(executable:"/bin/sh",args:["-c",script,"Jockey","/usr/bin/scp"] + arguments)
     }
     init(_ host: Profile?, sftp: Bool) {
@@ -43,8 +44,16 @@ final class Session: Identifiable {
         credential = host.map { Credential(host:$0) }
         title = (sftp ? "SFTP · " : "") + (host?.title ?? "Local shell")
         tabName = title
+        armPasswordLogin()
         view.start(executable: host == nil ? "/bin/zsh" : (sftp ? "/usr/bin/sftp" : "/usr/bin/ssh"),
                    args: host?.arguments(sftp:sftp) ?? ["-l"])
+    }
+    /// Answers the first OpenSSH password prompt with the password saved for this host, if any.
+    private func armPasswordLogin() {
+        guard let credential else { return }
+        view.fillPasswordAutomatically(login:credential.host.login,address:credential.host.address) {
+            try? credential.read()
+        }
     }
 }
 
@@ -410,7 +419,7 @@ struct Editor: View {
             }
             Divider()
             if !problem.isEmpty { Text(problem).foregroundColor(palette.warning) }
-            if !timing { Text("Passwords stay in your Keychain. Only host details are shared when linked. Enter a username to save a password. Use Fill password at the SSH password prompt.").font(.callout).foregroundColor(palette.secondary).fixedSize(horizontal:false,vertical:true) }
+            if !timing { Text("Passwords stay in your Keychain. Only host details are shared when linked. Enter a username to save a password. Jockey types it once at this host's SSH password prompt.").font(.callout).foregroundColor(palette.secondary).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

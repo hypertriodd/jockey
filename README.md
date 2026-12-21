@@ -11,7 +11,6 @@ Requires a Mac with a current Swift toolchain supporting Swift 5.9 or later, Cla
 ### Install into Applications
 - `bash Install.command` builds if sources changed and installs to /Applications, so Jockey appears in Launchpad, Spotlight and Finder. It waits for you to quit a running copy first. Run it again after updating the source to upgrade. `--rebuild` forces a build, `--uninstall` removes the app but keeps preferences and Keychain items.
 - `bash Package.command` creates `dist/Jockey-<version>.pkg` (double-click installer into /Applications) and `dist/Jockey-<version>.dmg` (drag Jockey onto Applications). Both are locally signed: on other Macs right-click → Open the first time.
-- `bash Brew.command` builds the .dmg and writes a cask to a local, trusted Homebrew tap (`local/jockey`) that points at `dist/` in this folder. Then `brew install --cask local/jockey/jockey`. After a rebuild at the same version use `brew reinstall --cask jockey`; after raising CFBundleShortVersionString in Info.plist, `brew upgrade --cask jockey`. `brew uninstall --cask jockey` removes the app (`--zap` also deletes its preferences; Keychain items stay). Keep this folder in place, since the cask installs from it.
 
 ### Homebrew from GitHub releases
 `bash Release.command` publishes the version in Info.plist as a GitHub release (.dmg and .pkg) and updates `Casks/jockey.rb`, so this repository doubles as a Homebrew tap. Raise CFBundleShortVersionString and CFBundleVersion before each release. The repository is private, so Homebrew needs a token that can read it:

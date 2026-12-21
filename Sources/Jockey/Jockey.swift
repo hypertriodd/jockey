@@ -39,7 +39,10 @@ final class Session: Identifiable {
         tabName = title
         let script = #" "$@"; rc=$?; if [ "$rc" -eq 0 ]; then echo 'Transfer complete.'; else echo "Transfer failed (exit $rc)."; fi; exit "$rc" "#
         armPasswordLogin()
-        view.start(executable:"/bin/sh",args:["-c",script,"Jockey","/usr/bin/scp"] + arguments)
+        // Checked here, not in FileTransfer.arguments, which the panel reads while drawing.
+        let keepalive = SSHKeepalive.needed(for:job.host)
+            ? ["-o","ServerAliveInterval=" + String(SSHKeepalive.interval),"-o","ServerAliveCountMax=" + String(SSHKeepalive.missed)] : []
+        view.start(executable:"/bin/sh",args:["-c",script,"Jockey","/usr/bin/scp"] + keepalive + arguments)
     }
     init(_ host: Profile?, sftp: Bool) {
         transfer = nil
@@ -51,7 +54,7 @@ final class Session: Identifiable {
         tabName = title
         armPasswordLogin()
         view.start(executable: host == nil ? "/bin/zsh" : (sftp ? "/usr/bin/sftp" : "/usr/bin/ssh"),
-                   args: host?.arguments(sftp:sftp) ?? ["-l"])
+                   args: host.map { $0.arguments(sftp:sftp,keepalive:SSHKeepalive.needed(for:$0)) } ?? ["-l"])
     }
     /// Answers the first OpenSSH password prompt with the password saved for this host, if any.
     private func armPasswordLogin() {

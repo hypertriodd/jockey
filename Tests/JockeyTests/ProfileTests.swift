@@ -2,6 +2,21 @@ import XCTest
 @testable import Jockey
 
 final class ProfileTests: XCTestCase {
+    func testDefaultKeepaliveOnlyWithoutOverride() {
+        var h = Profile(); h.address = "192.0.2.10"; h.login = "tester"
+        XCTAssertFalse(h.arguments(sftp:false).contains("ServerAliveInterval=30"))
+        let probed = h.arguments(sftp:false,keepalive:true)
+        XCTAssertTrue(probed.contains("ServerAliveInterval=30") && probed.contains("ServerAliveCountMax=3"))
+        XCTAssertEqual(Array(probed.suffix(2)),["--","tester@192.0.2.10"])
+        h.probeSeconds = 45
+        XCTAssertFalse(h.arguments(sftp:false,keepalive:true).contains("ServerAliveInterval=30"))
+        XCTAssertFalse(SSHKeepalive.needed(for:h))
+    }
+    func testParsesServerAliveIntervalFromSSHConfig() {
+        XCTAssertTrue(SSHKeepalive.intervalIsSet("user x\nserveraliveinterval 60\n"))
+        XCTAssertFalse(SSHKeepalive.intervalIsSet("serveraliveinterval 0\n"))
+        XCTAssertFalse(SSHKeepalive.intervalIsSet("hostname x\n"))
+    }
     func testInput() {
         var p = Profile()
         for bad in ["", "-oProxyCommand=foo", "foo bar", "foo;bar", "foo\n"] {

@@ -74,13 +74,48 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
     /// call setFrameSize directly, which left the terminal at its old rows and columns:
     /// the remote shell got the wrong size and partial redraws landed on the wrong
     /// rows until the window was resized. Route those calls through `frame`.
+    ///
+    /// Layout can also pass through an almost empty size while a tab appears. Shrinking
+    /// the terminal to a couple of columns garbles the screen and makes the remote shell
+    /// redraw a prompt it thinks wrapped over many lines, moving the cursor to the top.
+    /// Such sizes leave the terminal as it is.
     private var syncingSize = false
+    static func usable(_ size: NSSize) -> Bool { size.width >= 160 && size.height >= 60 }
+
+    override var frame: NSRect {
+        get { super.frame }
+        set {
+            if Self.usable(newValue.size) {
+                let nested = syncingSize
+                syncingSize = true
+                super.frame = newValue          // SwiftTerm resizes the terminal and redraws
+                syncingSize = nested
+            } else {
+                syncingSize = true              // view only; the terminal keeps its size
+                setFrameOrigin(newValue.origin)
+                setFrameSize(newValue.size)
+                syncingSize = false
+            }
+        }
+    }
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        guard !syncingSize else { return }
-        syncingSize = true
+        guard !syncingSize, Self.usable(newSize) else { return }
         frame = NSRect(origin:frame.origin,size:newSize)
-        syncingSize = false
+    }
+
+    /// The remote side hears about a new size only once resizing has paused, so
+    /// intermediate layout sizes never reach the shell.
+    private var pendingWinSize: DispatchWorkItem?
+    private func scheduleWinSize() {
+        pendingWinSize?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.running, let process = self.process, process.childfd >= 0 else { return }
+            var size = self.windowSize()
+            _ = PseudoTerminalHelpers.setWinSize(masterPtyDescriptor:process.childfd,windowSize:&size)
+        }
+        pendingWinSize = work
+        DispatchQueue.main.asyncAfter(deadline:.now() + 0.15,execute:work)
     }
 
     // MARK: Idle tracking
@@ -149,8 +184,7 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
     }
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         guard running, let process, process.childfd >= 0 else { return }
-        var size = windowSize()
-        _ = PseudoTerminalHelpers.setWinSize(masterPtyDescriptor:process.childfd,windowSize:&size)
+        scheduleWinSize()
     }
     func requestOpenLink(source: TerminalView, link: String, params: [String:String]) {
         guard let url = Self.safeLink(link) else { NSSound.beep(); return }

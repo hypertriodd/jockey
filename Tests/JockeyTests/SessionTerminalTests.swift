@@ -77,6 +77,25 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(view.getTerminal().rows,rows)
     }
 
+    func testTinyLayoutSizesLeaveTheTerminalAlone() {
+        let view = terminal()
+        let before = (view.getTerminal().cols,view.getTerminal().rows)
+        view.setFrameSize(.zero)
+        view.frame = NSRect(x:0,y:0,width:40,height:500)
+        XCTAssertEqual(view.getTerminal().cols,before.0)
+        XCTAssertEqual(view.getTerminal().rows,before.1)
+    }
+    func testShellSeesTheSettledSize() async throws {
+        let view = terminal()
+        view.start(executable:"/bin/sh",args:["-c","sleep 1.2; echo size:$(stty size)"])
+        try await Task.sleep(nanoseconds:200_000_000)
+        view.setFrameSize(NSSize(width:600,height:300))
+        view.setFrameSize(NSSize(width:820,height:260))
+        try await waitFor { self.text(view).contains("size:") && !view.running }
+        let t = view.getTerminal()
+        XCTAssertTrue(text(view).contains("size:\(t.rows) \(t.cols)"))
+    }
+
     func testProcessGetsEnvironmentAndOutputArrives() async throws {
         setenv("JOCKEY_TEST_AGENT","agent-marker",1)
         defer { unsetenv("JOCKEY_TEST_AGENT") }

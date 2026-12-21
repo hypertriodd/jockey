@@ -1,0 +1,131 @@
+import AppKit
+import SwiftTerm
+
+/// A terminal view connected to a local process. Used instead of SwiftTerm's
+/// LocalProcessTerminalView, which lets remote output replace the Mac clipboard
+/// (OSC 52), opens links of any URL scheme and cannot end its child process.
+final class SessionTerminal: TerminalView, TerminalViewDelegate {
+    private var process: LocalProcess?
+    private var relay: ProcessRelay?
+    var running: Bool { relay?.exited == false }
+
+    override init(frame: CGRect) {
+        super.init(frame:frame)
+        terminalDelegate = self
+    }
+    required init?(coder: NSCoder) {
+        super.init(coder:coder)
+        terminalDelegate = self
+    }
+
+    static func environment(_ base: [String:String]) -> [String:String] {
+        var env = base
+        env["TERM"] = "xterm-256color"
+        // Apps opened from Finder have no locale, which breaks non-ASCII text.
+        if env["LANG"] == nil && env["LC_ALL"] == nil && env["LC_CTYPE"] == nil { env["LANG"] = "en_US.UTF-8" }
+        return env
+    }
+
+    func start(executable: String, args: [String]) {
+        guard process == nil else { return }
+        let relay = ProcessRelay(view:self)
+        let child = LocalProcess(delegate:relay)
+        let env = Self.environment(ProcessInfo.processInfo.environment).map { $0.key + "=" + $0.value }
+        child.startProcess(executable:executable,args:args,environment:env)
+        guard child.running else {
+            relay.exited = true
+            feed(text:"Could not start " + executable + "\r\n")
+            return
+        }
+        // Keep this terminal's descriptor out of processes started by later tabs.
+        _ = fcntl(child.childfd,F_SETFD,FD_CLOEXEC)
+        relay.pid = child.shellPid
+        relay.process = child
+        process = child
+        self.relay = relay
+    }
+
+    /// Hangs up the whole process group, as closing a terminal window does.
+    /// Interactive shells ignore SIGTERM.
+    func terminate() {
+        guard let relay, !relay.exited, relay.pid > 0 else { return }
+        if killpg(relay.pid,SIGHUP) != 0 { kill(relay.pid,SIGHUP) }
+    }
+
+    // Multi-line or escape-laden clipboard text must not be able to run by itself
+    // in applications that support bracketed paste.
+    static func pasteText(_ text: String, bracketed: Bool) -> String {
+        let lines = text.replacingOccurrences(of:"\r\n",with:"\r").replacingOccurrences(of:"\n",with:"\r")
+        var clean = String.UnicodeScalarView()
+        clean.append(contentsOf:lines.unicodeScalars.filter {
+            $0 == "\t" || $0 == "\r" || !($0.value < 32 || (127...159).contains($0.value))
+        })
+        let result = String(clean)
+        return bracketed && !result.isEmpty ? "\u{1b}[200~" + result + "\u{1b}[201~" : result
+    }
+    override func paste(_ sender: Any) {
+        guard let text = NSPasteboard.general.string(forType:.string) else { return }
+        send(txt:Self.pasteText(text,bracketed:getTerminal().bracketedPasteMode))
+    }
+
+    static func safeLink(_ link: String) -> URL? {
+        guard let url = URL(string:link), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
+    // MARK: TerminalViewDelegate
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { process?.send(data:data) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        guard running, let process, process.childfd >= 0 else { return }
+        var size = windowSize()
+        _ = PseudoTerminalHelpers.setWinSize(masterPtyDescriptor:process.childfd,windowSize:&size)
+    }
+    func requestOpenLink(source: TerminalView, link: String, params: [String:String]) {
+        guard let url = Self.safeLink(link) else { NSSound.beep(); return }
+        let alert = NSAlert()
+        alert.messageText = "Open this link from the terminal?"
+        alert.informativeText = url.absoluteString
+        alert.addButton(withTitle:"Cancel")
+        alert.addButton(withTitle:"Open")
+        if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(url) }
+    }
+    /// Deliberately ignored: a server must not write to the Mac clipboard.
+    func clipboardCopy(source: TerminalView, content: Data) {}
+    func setTerminalTitle(source: TerminalView, title: String) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func scrolled(source: TerminalView, position: Double) {}
+    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+
+    func windowSize() -> winsize {
+        let terminal = getTerminal()
+        return winsize(ws_row:UInt16(clamping:terminal.rows),ws_col:UInt16(clamping:terminal.cols),
+                       ws_xpixel:UInt16(clamping:Int(frame.width)),ws_ypixel:UInt16(clamping:Int(frame.height)))
+    }
+}
+
+/// LocalProcess holds its delegate unowned and can deliver output after its tab
+/// has closed, so each relay lives as long as the app and only refers weakly to the view.
+/// All callbacks arrive on the main queue.
+private final class ProcessRelay: LocalProcessDelegate {
+    private static var retained: [ProcessRelay] = []
+    weak var view: SessionTerminal?
+    var process: LocalProcess?
+    var pid: pid_t = 0
+    var exited = false
+
+    init(view: SessionTerminal) {
+        self.view = view
+        Self.retained.append(self)
+    }
+    func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
+        exited = true
+        process = nil
+    }
+    func dataReceived(slice: ArraySlice<UInt8>) {
+        MainActor.assumeIsolated { view?.feed(byteArray:slice) }
+    }
+    func getWindowSize() -> winsize {
+        MainActor.assumeIsolated { view?.windowSize() ?? winsize() }
+    }
+}

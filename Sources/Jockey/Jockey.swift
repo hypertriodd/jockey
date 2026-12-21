@@ -75,7 +75,8 @@ struct Console: NSViewRepresentable {
 @main
 struct JockeyApp: App {
     var body: some Scene {
-        Window("Jockey", id:"main") { Workspace().preferredColorScheme(.dark) }
+        // Shown name only; the app bundle stays "Jockey" for Finder, Spotlight and the Dock.
+        Window("#Jockey", id:"main") { Workspace().preferredColorScheme(.dark) }
             .defaultSize(width:1080,height:680)
             .commands { CommandGroup(replacing: .newItem) {} }
     }
@@ -197,7 +198,8 @@ struct Workspace: View {
     }
     private var sidebar: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("Jockey").font(.title.bold()).foregroundColor(palette.text)
+            (Text("#").foregroundColor(palette.accent) + Text("Jockey").foregroundColor(palette.text))
+                .font(.title.bold()).accessibilityLabel("Jockey")
             Button { draft = Profile() } label: {
                 Label("New host",systemImage:"plus").frame(maxWidth:.infinity)
             }.buttonStyle(PaletteButton(palette:palette)).keyboardShortcut("n")

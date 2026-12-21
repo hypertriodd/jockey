@@ -13,16 +13,39 @@ Requires a Mac with a current Swift toolchain supporting Swift 5.9 or later, Cla
 - `bash Package.command` creates `dist/Jockey-<version>.pkg` (double-click installer into /Applications) and `dist/Jockey-<version>.dmg` (drag Jockey onto Applications). Both are locally signed: on other Macs right-click → Open the first time.
 
 ### Homebrew from GitHub releases
-`bash Release.command` publishes the version in Info.plist as a GitHub release (.dmg and .pkg) and updates `Casks/jockey.rb`, so this repository doubles as a Homebrew tap. Raise CFBundleShortVersionString and CFBundleVersion before each release. The repository is private, so Homebrew needs a token that can read it:
+`bash Release.command` publishes the version in Info.plist as a GitHub release (.dmg and .pkg) and updates `Casks/jockey.rb`, so this repository doubles as a Homebrew tap. Raise CFBundleShortVersionString and CFBundleVersion before each release. Publishing uses your `gh` login, which needs push access.
 
+#### Read-only download token
+The repository is private, so Homebrew downloads release files with a token from `HOMEBREW_GITHUB_API_TOKEN`. Use a fine-grained token limited to reading this repository rather than your full `gh` login, because any program run from the shell can read the variable.
+
+1. On GitHub open Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
+   - Resource owner: `hypertriodd`
+   - Repository access: Only select repositories → `hypertriodd/jockey`
+   - Repository permissions: **Contents: Read-only** (Metadata: Read-only is added automatically). Leave everything else at No access.
+   - Choose an expiration, then generate and copy the token.
+2. Store it in the macOS Keychain. The command prompts twice; the token does not appear on screen or in shell history:
+   ```
+   security add-generic-password -a "$USER" -s homebrew-github-token -w
+   ```
+3. Load it in every new shell by adding to `~/.zshrc`:
+   ```
+   # Homebrew: read-only fine-grained GitHub token for hypertriodd/jockey releases, kept in Keychain
+   HOMEBREW_GITHUB_API_TOKEN="$(security find-generic-password -s homebrew-github-token -w 2>/dev/null)"
+   [[ -n "$HOMEBREW_GITHUB_API_TOKEN" ]] && export HOMEBREW_GITHUB_API_TOKEN || unset HOMEBREW_GITHUB_API_TOKEN
+   ```
+   Open a new terminal window or run `source ~/.zshrc`.
+4. Check it without printing it: `curl -fsS -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $HOMEBREW_GITHUB_API_TOKEN" https://api.github.com/repos/hypertriodd/jockey/releases/latest` should print `200`.
+
+When the token expires, downloads fail with a 401 or 404. Generate a new one and replace the Keychain item by adding `-U` to the command in step 2. To remove it: `security delete-generic-password -s homebrew-github-token`.
+
+#### Install and update
 ```
-export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)   # add to ~/.zshrc to keep it
 brew tap hypertriodd/jockey https://github.com/hypertriodd/jockey
 brew trust hypertriodd/jockey
 brew install --cask hypertriodd/jockey/jockey
 ```
 
-Update later with `brew update && brew upgrade --cask jockey`.
+Update later with `brew update && brew upgrade --cask jockey`. `brew update` fetches the tap with your normal git credentials (for example after `gh auth setup-git`); the token is only used for release downloads. `brew uninstall --cask jockey` removes the app (`--zap` also deletes its preferences; Keychain items stay).
 
 ### Upgrading from Cove
 Keep old folders as backups. Use a new private folder for future sync. The app retains the local.cove.ssh bundle identifier, preference keys, Keychain service and Cove- JSON file prefix for compatibility. Earlier Keychain items may still display the old name. Reauthorize Keychain access if macOS prompts. Avoid running both versions at the same time.

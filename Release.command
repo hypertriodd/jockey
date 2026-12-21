@@ -6,7 +6,8 @@
 # Info.plist (CFBundleShortVersionString) raised for each new release.
 #
 # Installing on a Mac (the repository is private, so brew needs a token that can read it):
-#   export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)    # or a fine-grained token, Contents: read
+#   HOMEBREW_GITHUB_API_TOKEN: fine-grained token, this repository only, Contents read-only,
+#   kept in Keychain and loaded from ~/.zshrc (see README, "Read-only download token")
 #   brew tap hypertriodd/jockey https://github.com/hypertriodd/jockey
 #   brew trust hypertriodd/jockey
 #   brew install --cask hypertriodd/jockey/jockey
@@ -41,7 +42,7 @@ cask "jockey" do
   sha256 "$sha"
 
   # Private repository: release assets are fetched through the API with a token.
-  # Set HOMEBREW_GITHUB_API_TOKEN, for example: export HOMEBREW_GITHUB_API_TOKEN=\$(gh auth token)
+  # Set HOMEBREW_GITHUB_API_TOKEN to a read-only fine-grained token (see the README).
   url "https://api.github.com/repos/$repo/releases/assets/$asset",
       header: [
         "Accept: application/octet-stream",

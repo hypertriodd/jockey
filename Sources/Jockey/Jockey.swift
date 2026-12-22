@@ -14,6 +14,8 @@ final class Session: Identifiable {
     let transfer: FileTransfer?
     /// Set for two-pane file browser tabs, whose terminal only shows the login.
     let browser: FileBrowser?
+    /// Set for tunnel tabs.
+    let tunnel: TunnelRun?
     var tabName: String
     let credential: Credential?
     let view: SessionTerminal = {
@@ -24,6 +26,7 @@ final class Session: Identifiable {
     init(device: String, baud: Int, helper: String) {
         transfer = nil
         browser = nil
+        tunnel = nil
         isSerial = true
         closesWhenIdle = false
         tabName = device + " · " + String(baud)
@@ -35,6 +38,7 @@ final class Session: Identifiable {
     init(transfer job: FileTransfer, arguments: [String]) {
         transfer = job
         browser = nil
+        tunnel = nil
         isSerial = false
         closesWhenIdle = true
         isSSH = false
@@ -48,8 +52,25 @@ final class Session: Identifiable {
             ? ["-o","ServerAliveInterval=" + String(SSHKeepalive.interval),"-o","ServerAliveCountMax=" + String(SSHKeepalive.missed)] : []
         view.start(executable:"/bin/sh",args:["-c",script,"Jockey","/usr/bin/scp"] + keepalive + arguments)
     }
+    init(tunnels host: Profile) {
+        transfer = nil
+        browser = nil
+        isSerial = false
+        // Tunnels carry traffic without terminal output: idle closing would cut them.
+        closesWhenIdle = false
+        isSSH = false
+        credential = Credential(host:host)
+        title = "Tunnels · " + host.title
+        tabName = title
+        tunnel = TunnelRun(host:host)
+        tunnel?.terminal = view
+        armPasswordLogin()
+        view.start(executable:"/usr/bin/ssh",args:tunnel?.loginArguments(keepalive:SSHKeepalive.needed(for:host)) ?? [])
+        tunnel?.watch()
+    }
     init(browse host: Profile) {
         transfer = nil
+        tunnel = nil
         isSerial = false
         closesWhenIdle = true
         isSSH = false
@@ -65,6 +86,7 @@ final class Session: Identifiable {
     init(_ host: Profile?, sftp: Bool) {
         transfer = nil
         browser = nil
+        tunnel = nil
         isSerial = false
         closesWhenIdle = host != nil
         isSSH = host != nil && !sftp
@@ -181,6 +203,10 @@ struct Workspace: View {
         guard h?.valid != false else { return }
         add(Session(h,sftp:sftp))
     }
+    func startTunnels(_ h: Profile) {
+        guard h.valid, (h.tunnels ?? []).contains(where:\.valid) else { return }
+        add(Session(tunnels:h))
+    }
     func browse(_ h: Profile) {
         guard h.valid else { return }
         add(Session(browse:h))
@@ -198,6 +224,7 @@ struct Workspace: View {
         guard !t.isSerial else { return }
         if let job = t.transfer { files = job; return }
         if let b = t.browser { browse(b.host); return }
+        if let r = t.tunnel { startTunnels(hosts.first { $0.id == r.host.id } ?? r.host); return }
         launch(t.credential?.host, sftp:t.credential != nil && !t.isSSH)
     }
     func fill(_ t: Session, _ credential: Credential) {
@@ -353,6 +380,10 @@ struct Workspace: View {
                 FileBrowserView(browser:b,session:t,palette:palette,
                                 reconnect:{ duplicate(t); close(t) },close:{ close(t) }).id(t.id)
                     .overlay(alignment:.top) { idleBanner(t) }
+            } else if let t = tabs.first(where: { $0.id == active }), let r = t.tunnel {
+                tabBar
+                TunnelView(run:r,session:t,palette:palette,
+                           reconnect:{ duplicate(t); close(t) },close:{ close(t) }).id(t.id)
             } else if let t = tabs.first(where: { $0.id == active }) {
                 tabBar
                 ConsoleActions(session:t,duplicate:{ duplicate(t) },
@@ -464,6 +495,7 @@ struct Workspace: View {
             Menu {
                 Button("Connect via SSH") { launch(h) }
                 Button("Browse files") { browse(h) }
+                Button("Start tunnels") { startTunnels(h) }.disabled(!(h.tunnels ?? []).contains(where:\.valid))
                 Button("Transfer one file (SFTP / SCP)…") { files = FileTransfer(host:h) }
                 Button("Open SFTP shell") { launch(h,sftp:true) }
                 Menu("Move to group") {
@@ -499,7 +531,8 @@ struct Editor: View {
     @Environment(\.dismiss) var dismiss
     @State var host: Profile
     let groups: [String]
-    @State private var timing = false
+    /// 0 host and credentials, 1 session handling, 2 tunnels.
+    @State private var page = 0
     @State private var password = ""
     @State private var problem = ""
     let save: (Profile) -> Void
@@ -520,12 +553,15 @@ struct Editor: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             Text("SSH connection").font(.title.bold())
-            Picker("Settings",selection:$timing) {
-                Text("Host and credentials").tag(false)
-                Text("Session handling").tag(true)
+            Picker("Settings",selection:$page) {
+                Text("Host and credentials").tag(0)
+                Text("Session handling").tag(1)
+                Text("Tunnels").tag(2)
             }.pickerStyle(.segmented).labelsHidden()
-            if timing {
+            if page == 1 {
                 TimingPanel(host:$host)
+            } else if page == 2 {
+                ScrollView { TunnelEditor(host:$host) }.frame(maxHeight:420)
             } else {
                 Form {
                     TextField("Display name",text:$host.label)
@@ -562,11 +598,11 @@ struct Editor: View {
             }
             Divider()
             if !problem.isEmpty { Text(problem).foregroundColor(palette.warning) }
-            if !timing { Text("Passwords stay in your Keychain. Only host details are shared when linked. Enter a username to save a password. Jockey types it once at this host's SSH password prompt.").font(.callout).foregroundColor(palette.secondary).fixedSize(horizontal:false,vertical:true) }
+            if page == 0 { Text("Passwords stay in your Keychain. Only host details are shared when linked. Enter a username to save a password. Jockey types it once at this host's SSH password prompt.").font(.callout).foregroundColor(palette.secondary).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save host") { commit() }.keyboardShortcut(.defaultAction).disabled(!host.valid || (!password.isEmpty && host.login.isEmpty) || password.utf8.contains(where: { $0 < 32 || $0 == 127 }))
+                Button("Save host") { commit() }.keyboardShortcut(.defaultAction).disabled(!host.valid || (host.tunnels ?? []).contains { !$0.valid } || (!password.isEmpty && host.login.isEmpty) || password.utf8.contains(where: { $0 < 32 || $0 == 127 }))
             }
         }.padding(20).frame(width:500).paletteSheet(palette)
     }

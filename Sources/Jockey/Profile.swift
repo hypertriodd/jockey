@@ -7,6 +7,8 @@ struct Profile: Identifiable, Codable, Equatable {
     var connectSeconds: Int?
     var probeSeconds: Int?
     var missedProbes: Int?
+    /// Saved port forwards; nil when there are none (older saved hosts have no such key).
+    var tunnels: [Tunnel]?
     var timingValid: Bool {
         (1...600).contains(connectSeconds ?? 15) &&
         (0...3600).contains(probeSeconds ?? 30) &&

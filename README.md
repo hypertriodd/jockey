@@ -87,6 +87,16 @@ Open it from the sidebar (**Browse files…**) or a host's menu (**Browse files*
 - Names may contain spaces, quotes, `*`, `?`, `[`, `#` or backslashes. Each is escaped so it means only itself.
 - The tab counts as idle like other remote tabs, but a running transfer keeps it open.
 
+## SSH tunnels
+
+Add port forwards on a host's **Edit ▸ Tunnels** page, then choose **Start tunnels** in the host's menu. One login (shown in the tab's connection log, with the saved password and Touch ID as usual) carries all of that host's tunnels:
+
+- **Local:** a port on this Mac reaches a host and port as seen from the server. Local 8080 → localhost 80 opens the server's web page at `localhost:8080`. **Open in browser** opens it.
+- **Remote:** a port on the server reaches a host and port as seen from this Mac, such as Remote 9000 → localhost 3000 for a development server.
+- **SOCKS proxy:** a SOCKS5 proxy on this Mac (for example port 1080) whose traffic leaves from the server. Set it in an app's proxy settings, or use `curl --socks5-hostname localhost:1080`.
+
+Ports on this Mac listen on 127.0.0.1 only, so other machines on the network can't use them, and must be 1024 or higher. If a port is already in use, the tab closes the login and the log shows why, instead of leaving some tunnels missing. Tunnel tabs aren't closed for inactivity, because tunnels carry traffic without terminal output; close the tab to stop them. Tunnels are saved with the host, and folder sync shares them.
+
 ## File transfers (one file)
 
 1. Choose a saved host's menu → **Transfer one file (SFTP / SCP)…**. Select the host and verify the login, address and port. SSH key settings are reused.

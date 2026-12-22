@@ -1,6 +1,6 @@
 cask "jockey" do
-  version "1.35"
-  sha256 "acba9eec97e1c1a3ccd4cfe45016f2655646d7e9c3427131e3000bf6d78d0521"
+  version "1.36"
+  sha256 "e6479153129699cd58ea8ba44d8d0733bb0d1fa9554b577146e3c863a9a43b64"
 
   url "https://github.com/hypertriodd/jockey/releases/download/v#{version}/Jockey-#{version}.dmg"
   name "Jockey"

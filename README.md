@@ -76,13 +76,24 @@ Hostnames, usernames, labels, ports, groups, favorites and revision IDs are read
 
 The app imports both previous local lists once, keeps both entries if an ID collides and reuses old Keychain references. Existing cloud files are untouched. Sync starts off after upgrading. Review the combined list before linking a new private folder. Only locally cached entries are imported. Verify destinations before connecting.
 
-## File transfers
+## File browser
 
-1. Choose a saved host’s menu → SFTP / SCP or use the sidebar. Select the host and verify the login, address and port. SSH key settings are reused.
+Open it from the sidebar (**Browse files…**) or a host's menu (**Browse files**). The tab shows this Mac on the left and the server on the right.
+
+- **One login per tab.** Jockey runs `ssh -M -N` with a private control socket in your temporary folder. While it signs in, the right pane shows that terminal, so host-key questions, password prompts, the saved password with Touch ID, and SSH errors all work as in SSH tabs. Every listing and transfer then goes through `sftp` over that socket without asking again. Closing the tab ends the login and removes the socket.
+- **Moving files:** select items and choose **Upload →** or **← Download**, or right-click. Folders are copied recursively and merge into a folder of the same name. Jockey asks before replacing anything that already exists. **Cancel** in the status bar stops a transfer and can leave a partial file.
+- **Navigating:** double-click a folder, use the up and home buttons, or type a path (`~` is the login folder on the server). The eye button shows hidden files. Jockey remembers the last folder on this Mac.
+- **Changing files:** new folder, rename, and delete. Delete on this Mac moves items to the Trash. Delete on the server is permanent, asks first, and removes folders only when they're empty.
+- Names may contain spaces, quotes, `*`, `?`, `[`, `#` or backslashes. Each is escaped so it means only itself.
+- The tab counts as idle like other remote tabs, but a running transfer keeps it open.
+
+## File transfers (one file)
+
+1. Choose a saved host's menu → **Transfer one file (SFTP / SCP)…**. Select the host and verify the login, address and port. SSH key settings are reused.
 2. Leave SFTP selected unless an older trusted server requires legacy SCP. The panel uses the Mac's OpenSSH scp tool with -s for SFTP or -O for legacy SCP.
 3. Upload one local file with Choose file and an absolute remote destination such as /tmp/ or /tmp/report.csv. For Download enter the full remote filename and select Save as. Wildcards and traversal segments are blocked. Legacy SCP paths accept only letters, digits, slash, dot, plus, underscore and hyphen.
 4. Select Review. Confirm the destination and any replacement before starting. Authenticate in the new tab. Closing a running tab can leave a partial file. Duplicating a transfer reopens the form without repeating the copy.
-5. To browse the remote host use Open interactive SFTP shell and type pwd or ls. The panel does not include a graphical remote directory browser.
+5. To browse the remote host, use the file browser above, or Open interactive SFTP shell.
 
 Verify with a disposable file by uploading, downloading it under a second name, and comparing the files. Test transfers only on authorized servers.
 

@@ -12,6 +12,8 @@ final class Session: Identifiable {
     /// SSH, SFTP and SCP tabs close after the idle limit; local shells and serial consoles stay open.
     let closesWhenIdle: Bool
     let transfer: FileTransfer?
+    /// Set for two-pane file browser tabs, whose terminal only shows the login.
+    let browser: FileBrowser?
     var tabName: String
     let credential: Credential?
     let view: SessionTerminal = {
@@ -21,6 +23,7 @@ final class Session: Identifiable {
     }()
     init(device: String, baud: Int, helper: String) {
         transfer = nil
+        browser = nil
         isSerial = true
         closesWhenIdle = false
         tabName = device + " · " + String(baud)
@@ -31,6 +34,7 @@ final class Session: Identifiable {
     }
     init(transfer job: FileTransfer, arguments: [String]) {
         transfer = job
+        browser = nil
         isSerial = false
         closesWhenIdle = true
         isSSH = false
@@ -44,8 +48,23 @@ final class Session: Identifiable {
             ? ["-o","ServerAliveInterval=" + String(SSHKeepalive.interval),"-o","ServerAliveCountMax=" + String(SSHKeepalive.missed)] : []
         view.start(executable:"/bin/sh",args:["-c",script,"Jockey","/usr/bin/scp"] + keepalive + arguments)
     }
+    init(browse host: Profile) {
+        transfer = nil
+        isSerial = false
+        closesWhenIdle = true
+        isSSH = false
+        credential = Credential(host:host)
+        title = "Files · " + host.title
+        tabName = title
+        browser = FileBrowser(host:host)
+        browser?.terminal = view
+        armPasswordLogin()
+        view.start(executable:"/usr/bin/ssh",args:browser?.loginArguments(keepalive:SSHKeepalive.needed(for:host)) ?? [])
+        browser?.watch()
+    }
     init(_ host: Profile?, sftp: Bool) {
         transfer = nil
+        browser = nil
         isSerial = false
         closesWhenIdle = host != nil
         isSSH = host != nil && !sftp
@@ -160,6 +179,10 @@ struct Workspace: View {
         guard h?.valid != false else { return }
         add(Session(h,sftp:sftp))
     }
+    func browse(_ h: Profile) {
+        guard h.valid else { return }
+        add(Session(browse:h))
+    }
     func add(_ t: Session) {
         var number = 1
         while tabs.contains(where: { $0.tabName == t.tabName }) {
@@ -172,6 +195,7 @@ struct Workspace: View {
     func duplicate(_ t: Session) {
         guard !t.isSerial else { return }
         if let job = t.transfer { files = job; return }
+        if let b = t.browser { browse(b.host); return }
         launch(t.credential?.host, sftp:t.credential != nil && !t.isSSH)
     }
     func fill(_ t: Session, _ credential: Credential) {
@@ -233,6 +257,7 @@ struct Workspace: View {
         }
     }
     func close(_ t: Session) {
+        t.browser?.shutdown()
         t.chat.cancel()
         t.view.terminate()
         tabs.removeAll { $0.id == t.id }
@@ -271,11 +296,18 @@ struct Workspace: View {
                               systemImage:book.failed ? "exclamationmark.icloud" : "icloud")
                     }
                 }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
-                Button {
-                    if let h = tabs.first(where:{ $0.id == active })?.credential?.host ?? visible.first ?? hosts.first {
-                        files = FileTransfer(host:h)
+                Menu {
+                    if let h = tabs.first(where:{ $0.id == active })?.credential?.host {
+                        Button("Files on " + h.title) { browse(h) }
+                        Divider()
                     }
-                } label: { Label("SFTP / SCP…",systemImage:"arrow.up.arrow.down.square") }.disabled(hosts.isEmpty)
+                    ForEach(hosts.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { h in
+                        Button(h.title + " · " + h.address) { browse(h) }
+                    }
+                } label: {
+                    SidebarRowBody(palette:palette) { Label("Browse files…",systemImage:"folder") }
+                }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).disabled(hosts.isEmpty)
+                    .help("Open a two-pane file browser: this Mac and the server")
                 Button { broadcastOpen = true } label: {
                     Label("Send to SSH tabs…",systemImage:"paperplane")
                 }.disabled(tabs.filter { $0.isSSH }.count < 2)
@@ -311,7 +343,12 @@ struct Workspace: View {
 
     private var sessionArea: some View {
         VStack(spacing:0) {
-            if let t = tabs.first(where: { $0.id == active }) {
+            if let t = tabs.first(where: { $0.id == active }), let b = t.browser {
+                tabBar
+                FileBrowserView(browser:b,session:t,palette:palette,
+                                reconnect:{ duplicate(t); close(t) },close:{ close(t) }).id(t.id)
+                    .overlay(alignment:.top) { idleBanner(t) }
+            } else if let t = tabs.first(where: { $0.id == active }) {
                 tabBar
                 ConsoleActions(session:t,duplicate:{ duplicate(t) },
                                fill:{ fill(t,$0) },close:{ close(t) }).id(t.id.uuidString)
@@ -403,7 +440,7 @@ struct Workspace: View {
             Button("Delete",role:.destructive) { book.edit(h, deleted:true) }
             Button("Cancel",role:.cancel) {}
         }
-        .onDisappear { for t in tabs { t.chat.cancel(); t.view.terminate() }; tabs = []; active = nil }
+        .onDisappear { for t in tabs { t.browser?.shutdown(); t.chat.cancel(); t.view.terminate() }; tabs = []; active = nil }
     }
     func row(_ h: Profile) -> some View {
         HStack {
@@ -420,7 +457,8 @@ struct Workspace: View {
             }.buttonStyle(.plain).help("Connect to " + h.address + " on port " + h.port)
             Menu {
                 Button("Connect via SSH") { launch(h) }
-                Button("SFTP / SCP…") { files = FileTransfer(host:h) }
+                Button("Browse files") { browse(h) }
+                Button("Transfer one file (SFTP / SCP)…") { files = FileTransfer(host:h) }
                 Button("Open SFTP shell") { launch(h,sftp:true) }
                 Menu("Move to group") {
                     Button("Ungrouped") { var copy = h; copy.group = ""; upsert(copy) }

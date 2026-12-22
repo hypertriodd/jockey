@@ -5,7 +5,18 @@ enum AIProvider: String, CaseIterable {
     case deepSeek = "DeepSeek"
     case claude = "Claude"
 
+    /// The model in Settings ▸ AI chat, or the built-in default.
     var model: String {
+        Self.validModel(UserDefaults.standard.string(forKey:modelKey) ?? "") ?? defaultModel
+    }
+    var modelKey: String { "ai.model." + rawValue }
+    static let providerKey = "ai.provider"
+    /// A model name as the provider spells it: letters, digits and . _ : / - only.
+    static func validModel(_ text: String) -> String? {
+        let name = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        return name.range(of:#"^[A-Za-z0-9._:/-]{1,100}\z"#,options:.regularExpression) == nil ? nil : name
+    }
+    var defaultModel: String {
         switch self {
         case .openAI: return "gpt-4.1-mini"
         case .deepSeek: return "deepseek-flash"

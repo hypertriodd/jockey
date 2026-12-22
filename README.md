@@ -148,6 +148,10 @@ No background screen monitoring, command execution, full desktop capture or fold
 ### Verification on a Mac
 Try both actions without a key and check that the key setup prompt appears. Confirm the selection preview excludes unrelated output and that the snapshot excludes other tabs. Close the preview without sending. With your own key and non-sensitive example data, test an answer, copy it and check that no command has been typed into your shell. Run swift test to check payloads and sample responses without making paid requests.
 
+
+### AI settings (1.35)
+
+Jockey ▸ Settings… (⌘,) ▸ **AI chat** sets the provider new tabs start with, saves or forgets each provider's API key in the Keychain (Settings shows only whether a key is saved and never reads it), and optionally overrides the model name. Leave Model empty for the built-in default. Model names may use letters, digits and `. _ : / -`.
 ## Color themes
 Choose Blue Grey (default), Soft Sage or Warm Stone at the bottom of the sidebar. The selection applies to open tabs and is saved on this Mac. Colors are defined in Sources/Jockey/WorkPalette.swift. Applications running inside the terminal can specify their own ANSI colors. Native macOS controls may also follow system appearance and accessibility settings.
 

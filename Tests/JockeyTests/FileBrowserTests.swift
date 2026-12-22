@@ -64,3 +64,12 @@ final class SyncLocationTests: XCTestCase {
         XCTAssertEqual(SyncLocation.label("Dropbox"),"Dropbox")
     }
 }
+
+final class AIModelTests: XCTestCase {
+    func testModelNames() {
+        XCTAssertEqual(AIProvider.validModel(" gpt-5-mini "),"gpt-5-mini")
+        XCTAssertNotNil(AIProvider.validModel("models/gemini-2.5:latest"))
+        XCTAssertNil(AIProvider.validModel("a b"))
+        XCTAssertNil(AIProvider.validModel(""))
+    }
+}

@@ -126,6 +126,7 @@ struct JockeySettings: View {
                     ForEach(IdlePolicy.choices,id:\.self) { Text(IdlePolicy.label($0)).tag($0) }
                 }
             }
+            AISettings()
         }.formStyle(.grouped).frame(width:480)
     }
 }

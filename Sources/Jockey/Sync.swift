@@ -164,8 +164,20 @@ final class HostBook: ObservableObject {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Enable sync"
-        panel.message = "Choose a private Jockey folder in iCloud Drive or Dropbox. All saved hosts, usernames, ports, groups and favorites will merge as readable JSON. Key paths stay on this Mac. Only use a folder you control."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Short: macOS sizes the panel to fit this on one line, and the long version made
+        // it wider than the screen.
+        panel.message = "Choose a private folder in iCloud Drive, Dropbox or OneDrive. Host details sync as readable JSON; passwords and keys stay on this Mac."
+        // A sheet on Jockey's window takes the window's width instead of its own.
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for:window) { [weak self] result in
+                guard result == .OK, let url = panel.url else { return }
+                self?.use(url)
+            }
+        } else if panel.runModal() == .OK, let url = panel.url {
+            use(url)
+        }
+    }
+    private func use(_ url: URL) {
         let selected = url.resolvingSymlinksInPath().standardizedFileURL.path
         if let old = defaults.string(forKey:"team.syncFolder") ?? defaults.string(forKey:"team.bound"),
            URL(fileURLWithPath:old).resolvingSymlinksInPath().path.lowercased() == selected.lowercased() {

@@ -66,7 +66,7 @@ For a smoke test, save a disposable profile, favorite it, restart Jockey, search
 2. Wait for the provider to upload the sync JSON file. On another Mac running this version, select the same synced folder. The Mac needs read and write access. A normal local folder alone cannot sync online.
 3. Add a test host on one Mac. Use **Check now** on the second after the file arrives. Verify the address and port, edit its favorite status and check the first Mac. Remove the test entry and verify both copies disappear.
 
-Jockey checks on launch, on edits, and every 20 seconds while open. “Folder checked” reports local file access only. Check your provider for upload status. If sync fails, check permissions, available disk space and whether the JSON files are downloaded. Changes are saved locally for retry.
+Jockey checks on launch, on edits, and every 20 seconds while open. “Folder is synced” means Jockey read and wrote the folder on this Mac (the sync menu shows when it last checked); it does not confirm the cloud upload. Check your provider for upload status. If sync fails, check permissions, available disk space and whether the JSON files are downloaded. Changes are saved locally for retry.
 
 Jockey merges all hosts, including ones saved before setup. Each Mac writes a separate snapshot. Changes to different hosts combine. Simultaneous edits of one host resolve by higher revision number, then device ID, so one edit can be lost. Separately created entries with identical addresses remain separate. Deletions propagate. Offline devices may retain old copies until they reconnect. Stop sync on each Mac before removing the folder. Stopping keeps existing local and cloud copies. Choosing another folder later exports all current profiles there.
 

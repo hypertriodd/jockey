@@ -288,6 +288,9 @@ struct Workspace: View {
                         Button("Enable folder sync…") { syncSetup = true }
                     } else {
                         Text(book.path)
+                        if let checked = book.lastChecked {
+                            Text("Last checked " + checked.formatted(date:.omitted,time:.shortened))
+                        }
                         Button("Check now") { book.refresh() }
                         Button("Stop sync on this Mac") { book.stop() }.disabled(book.busy)
                     }

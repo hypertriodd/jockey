@@ -103,6 +103,8 @@ final class HostBook: ObservableObject {
     @Published private(set) var state = DirectoryState()
     @Published private(set) var path = ""
     @Published private(set) var status = "Local only"
+    /// When the folder was last read and written, shown in the sync menu.
+    @Published private(set) var lastChecked: Date?
     @Published private(set) var busy = false
     @Published private(set) var failed = false
     private let folder = FolderExchange()
@@ -224,7 +226,8 @@ final class HostBook: ObservableObject {
                 state.merge(changes)
                 persist()
                 failed = false
-                status = "Folder checked " + Date().formatted(date:.omitted,time:.shortened)
+                status = "Folder is synced"
+                lastChecked = Date()
             } catch {
                 failed = true
                 status = "Sync failed · retry"

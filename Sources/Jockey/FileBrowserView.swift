@@ -1,5 +1,46 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
+
+/// A row dragged from a file browser pane. Registered for this process only, so dropping
+/// it on Finder or another app does nothing (it can't move or copy files by accident).
+struct FileDrag: Codable, Equatable {
+    static let type = UTType(exportedAs:"local.cove.ssh.file-entry")
+    let browser: UUID
+    let remote: Bool
+    let path: String
+
+    func provider() -> NSItemProvider {
+        let provider = NSItemProvider()
+        let data = (try? JSONEncoder().encode(self)) ?? Data()
+        provider.registerDataRepresentation(forTypeIdentifier:Self.type.identifier,visibility:.ownProcess) { done in
+            done(data,nil)
+            return nil
+        }
+        provider.suggestedName = (path as NSString).lastPathComponent
+        return provider
+    }
+
+    /// Reads dropped rows and, from Finder, file URLs.
+    static func load(_ providers: [NSItemProvider]) async -> (drags: [FileDrag], files: [URL]) {
+        var drags: [FileDrag] = []
+        var files: [URL] = []
+        for p in providers {
+            if p.hasItemConformingToTypeIdentifier(type.identifier) {
+                let data: Data? = await withCheckedContinuation { done in
+                    _ = p.loadDataRepresentation(forTypeIdentifier:type.identifier) { data,_ in done.resume(returning:data) }
+                }
+                if let data, let drag = try? JSONDecoder().decode(FileDrag.self,from:data) { drags.append(drag) }
+            } else if p.canLoadObject(ofClass:URL.self) {
+                let url: URL? = await withCheckedContinuation { done in
+                    _ = p.loadObject(ofClass:URL.self) { url,_ in done.resume(returning:url) }
+                }
+                if let url, url.isFileURL { files.append(url) }
+            }
+        }
+        return (drags,files)
+    }
+}
 
 /// This Mac on the left, the server on the right.
 @MainActor
@@ -13,7 +54,7 @@ struct FileBrowserView: View {
     struct Replace: Identifiable {
         let id = UUID()
         let upload: Bool
-        let names: [String]
+        let paths: [String]
         let clashes: [String]
     }
 
@@ -42,10 +83,7 @@ struct FileBrowserView: View {
             GeometryReader { geo in
                 let half = max(0,(geo.size.width - 1) / 2)
                 HStack(spacing:0) {
-                    FilePane(title:"This Mac",symbol:"laptopcomputer",path:browser.localFolder,
-                             entries:browser.localEntries,selection:$localSelection,showHidden:showHidden,palette:palette,
-                             transfer:("Upload","arrow.right",ready && idle),
-                             actions:localActions)
+                    localPane
                         .frame(width:half)
                     Rectangle().fill(palette.text.opacity(0.08)).frame(width:1)
                     remoteSide.frame(width:half)
@@ -63,7 +101,7 @@ struct FileBrowserView: View {
             Text(p.side == .local ? "In " + browser.localFolder : "On the server, in " + browser.remoteFolder)
         }
         .alert("Replace existing items?",isPresented:Binding(get:{ replacing != nil },set:{ if !$0 { replacing = nil } }),presenting:replacing) { r in
-            Button("Replace",role:.destructive) { run(r.upload,r.names) }
+            Button("Replace",role:.destructive) { run(r.upload,r.paths) }
             Button("Cancel",role:.cancel) {}
         } message: { r in
             Text(r.clashes.prefix(5).joined(separator:", ") + (r.clashes.count > 5 ? " and " + String(r.clashes.count - 5) + " more" : "")
@@ -108,12 +146,25 @@ struct FileBrowserView: View {
         }.padding(.horizontal,16).padding(.vertical,10)
     }
 
+    private var localPane: some View {
+        FilePane(title:"This Mac",symbol:"laptopcomputer",path:browser.localFolder,
+                 entries:browser.localEntries,selection:$localSelection,showHidden:showHidden,palette:palette,
+                 transfer:("Upload","arrow.right",ready && idle),
+                 actions:localActions,
+                 drag:{ FileDrag(browser:browser.id,remote:false,path:FilePath.join(browser.localFolder,$0.name)).provider() },
+                 dropTypes:[FileDrag.type],
+                 drop:{ drop($0,toRemote:false) })
+    }
+
     @ViewBuilder private var remoteSide: some View {
         if browser.link == .ready {
             FilePane(title:"Server",symbol:"server.rack",path:browser.remoteFolder,
                      entries:browser.remoteEntries,selection:$remoteSelection,showHidden:showHidden,palette:palette,
                      transfer:("Download","arrow.left",idle),
-                     actions:remoteActions)
+                     actions:remoteActions,
+                     drag:{ FileDrag(browser:browser.id,remote:true,path:FilePath.join(browser.remoteFolder,$0.name)).provider() },
+                     dropTypes:[FileDrag.type,.fileURL],
+                     drop:{ drop($0,toRemote:true) })
         } else {
             VStack(alignment:.leading,spacing:10) {
                 if browser.link == .connecting {
@@ -159,7 +210,7 @@ struct FileBrowserView: View {
         let local = browser.localEntries.filter { showHidden || !$0.hidden }.count
         let remote = browser.remoteEntries.filter { showHidden || !$0.hidden }.count
         return String(local) + " items on this Mac" + (ready ? " · " + String(remote) + " on the server" : "")
-            + " · Double-click a folder to open it"
+            + " · Double-click a folder to open it, or drag items between the sides"
     }
 
     // MARK: Actions
@@ -175,7 +226,7 @@ struct FileBrowserView: View {
             rename:{ promptText = $0; prompt = NamePrompt(side:.local,renaming:$0) },
             delete:{ browser.trashLocal($0); localSelection = [] },
             deleteLabel:"Move to Trash",
-            transfer:{ transfer(upload:true,$0) },
+            transfer:{ names in transfer(upload:true,names.map { FilePath.join(browser.localFolder,$0) }) },
             reveal:{ names in
                 NSWorkspace.shared.activateFileViewerSelecting(names.map { URL(fileURLWithPath:FilePath.join(browser.localFolder,$0)) })
             })
@@ -192,22 +243,39 @@ struct FileBrowserView: View {
             rename:{ promptText = $0; prompt = NamePrompt(side:.remote,renaming:$0) },
             delete:{ deleting = $0 },
             deleteLabel:"Delete…",
-            transfer:{ transfer(upload:false,$0) },
+            transfer:{ names in transfer(upload:false,names.map { FilePath.join(browser.remoteFolder,$0) }) },
             reveal:nil)
     }
 
-    private func transfer(upload: Bool, _ names: [String]) {
-        guard !names.isEmpty, ready, idle else { return }
+    /// Copies `paths` (on this Mac for uploads, on the server for downloads) into the
+    /// other pane's folder, asking first when names already exist there.
+    private func transfer(upload: Bool, _ paths: [String]) {
+        guard !paths.isEmpty, ready, idle else { return }
         let existing = Set((upload ? browser.remoteEntries : browser.localEntries).map(\.name))
-        let clashes = names.filter { existing.contains($0) }
-        if clashes.isEmpty { run(upload,names) }
-        else { replacing = Replace(upload:upload,names:names,clashes:clashes) }
+        let clashes = paths.map { ($0 as NSString).lastPathComponent }.filter { existing.contains($0) }
+        if clashes.isEmpty { run(upload,paths) }
+        else { replacing = Replace(upload:upload,paths:paths,clashes:clashes) }
     }
 
-    private func run(_ upload: Bool, _ names: [String]) {
+    private func run(_ upload: Bool, _ paths: [String]) {
         Task {
-            if upload { await browser.upload(names) } else { await browser.download(names) }
+            if upload { await browser.upload(paths:paths) } else { await browser.download(paths:paths) }
         }
+    }
+
+    /// A drop on a pane copies into the folder that pane shows. Rows from the same pane, or
+    /// from another tab's browser, are ignored.
+    private func drop(_ providers: [NSItemProvider], toRemote: Bool) -> Bool {
+        guard ready else { browser.problem = "Wait until the server is connected, then drop again."; return false }
+        guard idle else { browser.problem = "Wait for the current transfer to finish, then drop again."; return false }
+        let id = browser.id
+        Task {
+            let (drags,files) = await FileDrag.load(providers)
+            var paths = drags.filter { $0.browser == id && $0.remote != toRemote }.map(\.path)
+            if toRemote { paths += files.map { $0.standardizedFileURL.path } }
+            transfer(upload:toRemote,paths)
+        }
+        return true
     }
 
     private func commitName(_ p: NamePrompt) {
@@ -247,6 +315,10 @@ struct FilePane: View {
     /// Label, symbol and whether the transfer button is enabled.
     let transfer: (String,String,Bool)
     let actions: Actions
+    let drag: (FileEntry) -> NSItemProvider
+    let dropTypes: [UTType]
+    let drop: ([NSItemProvider]) -> Bool
+    @State private var targeted = false
     @State private var typed = ""
 
     private var visible: [FileEntry] { entries.filter { showHidden || !$0.hidden } }
@@ -273,7 +345,7 @@ struct FilePane: View {
                 Button(action:actions.refresh) { Image(systemName:"arrow.clockwise") }.help("Refresh")
                 Button(action:actions.newFolder) { Image(systemName:"folder.badge.plus") }.help("New folder")
             }.buttonStyle(.borderless).padding(.horizontal,12).padding(.bottom,8)
-            Table(visible,selection:$selection) {
+            Table(of:FileEntry.self,selection:$selection) {
                 TableColumn("Name") { e in
                     HStack(spacing:6) {
                         Image(systemName:e.kind == .folder ? "folder.fill" : e.kind == .link ? "arrowshape.turn.up.right" : "doc")
@@ -290,6 +362,8 @@ struct FilePane: View {
                     Text(e.modified.map { $0.formatted(date:.numeric,time:.shortened) } ?? "")
                         .foregroundColor(palette.secondary).lineLimit(1)
                 }.width(min:90,ideal:130,max:160)
+            } rows: {
+                ForEach(visible) { e in TableRow(e).itemProvider { drag(e) } }
             }
             .contextMenu(forSelectionType:String.self) { ids in
                 let names = visible.map(\.name).filter { ids.contains($0) }
@@ -313,6 +387,8 @@ struct FilePane: View {
             .scrollContentBackground(.hidden)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
+        .onDrop(of:dropTypes,isTargeted:$targeted) { drop($0) }
+        .overlay(RoundedRectangle(cornerRadius:6).stroke(palette.accent,lineWidth:2).opacity(targeted ? 1 : 0).padding(2))
         .onAppear { typed = path }
         .onChange(of:path) { p in typed = p; selection = [] }
     }

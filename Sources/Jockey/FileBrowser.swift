@@ -249,6 +249,8 @@ enum LocalFiles {
 final class FileBrowser: ObservableObject {
     enum Link: Equatable { case connecting, ready, ended }
 
+    /// Tells this tab's drags apart from another tab's (another host's).
+    let id = UUID()
     let host: Profile
     let socket: String
     let client: SFTPClient
@@ -412,25 +414,25 @@ final class FileBrowser: ObservableObject {
 
     // MARK: Transfers
 
-    /// Copies items from the local folder into the server folder.
-    func upload(_ names: [String]) async {
-        let lines = names.compactMap { SFTPBatch.upload(FilePath.join(localFolder,$0),into:remoteFolder) }
-        guard lines.count == names.count, !lines.isEmpty else {
+    /// Copies files and folders on this Mac (from the left pane or Finder) into the server folder.
+    func upload(paths: [String]) async {
+        let lines = paths.compactMap { SFTPBatch.upload($0,into:remoteFolder) }
+        guard lines.count == paths.count, !lines.isEmpty else {
             problem = "A name contains characters Jockey can't send safely."
             return
         }
-        await perform("Uploading " + Self.describe(names),lines)
+        await perform("Uploading " + Self.describe(paths.map { ($0 as NSString).lastPathComponent }),lines)
         await listRemote(keepProblem:true)
     }
 
-    /// Copies items from the server folder into the local folder.
-    func download(_ names: [String]) async {
-        let lines = names.compactMap { SFTPBatch.download(FilePath.join(remoteFolder,$0),into:localFolder) }
-        guard lines.count == names.count, !lines.isEmpty else {
+    /// Copies files and folders on the server into the local folder.
+    func download(paths: [String]) async {
+        let lines = paths.compactMap { SFTPBatch.download($0,into:localFolder) }
+        guard lines.count == paths.count, !lines.isEmpty else {
             problem = "A name contains characters Jockey can't receive safely."
             return
         }
-        await perform("Downloading " + Self.describe(names),lines)
+        await perform("Downloading " + Self.describe(paths.map { ($0 as NSString).lastPathComponent }),lines)
         reloadLocal()
     }
 

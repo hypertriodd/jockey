@@ -157,6 +157,19 @@ final class HostBook: ObservableObject {
         persist()
         refresh()
     }
+    var canChoose: Bool { readable && !busy }
+    /// Creates `name` inside a cloud folder (or uses it if it exists) and syncs there.
+    func enable(in cloud: URL, name: String) -> String? {
+        guard canChoose else { return "Jockey is busy. Try again in a moment." }
+        guard FilePath.validName(name) else { return "Use a folder name without / or control characters." }
+        let target = cloud.appendingPathComponent(name,isDirectory:true)
+        do {
+            try FileManager.default.createDirectory(at:target,withIntermediateDirectories:true)
+        } catch { return "Couldn't create " + name + ": " + error.localizedDescription }
+        use(target)
+        return nil
+    }
+    /// The system folder picker, for a location `SyncLocation.found` doesn't list.
     func choose() {
         guard readable, !busy else { return }
         let panel = NSOpenPanel()
@@ -167,7 +180,9 @@ final class HostBook: ObservableObject {
         // Short: macOS sizes the panel to fit this on one line, and the long version made
         // it wider than the screen.
         panel.message = "Choose a private folder in iCloud Drive, Dropbox or OneDrive. Host details sync as readable JSON; passwords and keys stay on this Mac."
-        // A sheet on Jockey's window takes the window's width instead of its own.
+        // Ask for a compact size: macOS raises it to its own minimum, and otherwise reuses
+        // a remembered width (once wider than the screen).
+        panel.setContentSize(NSSize(width:760,height:460))
         if let window = NSApp.keyWindow ?? NSApp.mainWindow {
             panel.beginSheetModal(for:window) { [weak self] result in
                 guard result == .OK, let url = panel.url else { return }
@@ -216,6 +231,108 @@ final class HostBook: ObservableObject {
             }
             busy = false
             if pending { pending = false; refresh() }
+        }
+    }
+}
+
+/// A synced cloud folder found on this Mac.
+struct SyncLocation: Identifiable, Hashable {
+    let url: URL
+    let name: String
+    let symbol: String
+    var id: String { url.path }
+
+    /// iCloud Drive, and the providers macOS mounts in ~/Library/CloudStorage (OneDrive,
+    /// Dropbox, Google Drive, Box). OneDrive "Shared Libraries" is left out: its top level
+    /// lists libraries and usually can't hold a new folder.
+    static func found(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [SyncLocation] {
+        let files = FileManager.default
+        var list: [SyncLocation] = []
+        let iCloud = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+        if files.fileExists(atPath:iCloud.path) { list.append(SyncLocation(url:iCloud,name:"iCloud Drive",symbol:"icloud")) }
+        let storage = home.appendingPathComponent("Library/CloudStorage")
+        let entries = (try? files.contentsOfDirectory(atPath:storage.path)) ?? []
+        for entry in entries.sorted() where !entry.hasPrefix(".") && !entry.hasPrefix("iCloudDrive")
+            && !entry.replacingOccurrences(of:" ",with:"").lowercased().contains("sharedlibraries") {
+            let url = storage.appendingPathComponent(entry)
+            var folder: ObjCBool = false
+            guard files.fileExists(atPath:url.path,isDirectory:&folder), folder.boolValue else { continue }
+            list.append(SyncLocation(url:url,name:label(entry),symbol:"cloud"))
+        }
+        let dropbox = home.appendingPathComponent("Dropbox")
+        if !list.contains(where:{ $0.name.hasPrefix("Dropbox") }), files.fileExists(atPath:dropbox.path) {
+            list.append(SyncLocation(url:dropbox,name:"Dropbox",symbol:"shippingbox"))
+        }
+        return list
+    }
+
+    /// `OneDrive-Company` → `OneDrive · Company`, `GoogleDrive-me@x.com` → `Google Drive · me@x.com`.
+    static func label(_ entry: String) -> String {
+        let parts = entry.split(separator:"-",maxSplits:1).map(String.init)
+        let provider = parts[0] == "GoogleDrive" ? "Google Drive" : parts[0]
+        return parts.count > 1 && !parts[1].isEmpty ? provider + " · " + parts[1] : provider
+    }
+}
+
+/// A compact dialog for turning on folder sync.
+struct SyncSetup: View {
+    @AppStorage("appearance.palette") private var palette: WorkPalette = .blueGrey
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var book: HostBook
+    @State private var locations: [SyncLocation] = []
+    @State private var chosen: SyncLocation?
+    @State private var name = "Jockey"
+    @State private var problem = ""
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Folder sync").font(.title2.bold())
+            Text("Share your saved hosts with your other Macs through a cloud folder. Addresses, usernames, ports and groups are stored there as readable text. Passwords and keys stay on each Mac.")
+                .foregroundColor(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            if locations.isEmpty {
+                Text("No iCloud Drive, OneDrive, Dropbox or Google Drive folder was found. Use Other folder… to pick one.")
+                    .foregroundColor(palette.warning).fixedSize(horizontal:false,vertical:true)
+            } else {
+                VStack(spacing:6) {
+                    ForEach(locations) { place in
+                        Button { chosen = place } label: {
+                            HStack(spacing:10) {
+                                Image(systemName:place.symbol).frame(width:20).foregroundColor(palette.accent)
+                                Text(place.name).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                if chosen == place { Image(systemName:"checkmark").foregroundColor(palette.accent) }
+                            }
+                            .padding(.horizontal,12).padding(.vertical,9)
+                            .background(chosen == place ? palette.accent.opacity(0.18) : palette.panel,in:RoundedRectangle(cornerRadius:8))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                HStack {
+                    Text("Folder name")
+                    TextField("Jockey",text:$name).textFieldStyle(.roundedBorder).frame(width:180)
+                }
+                Text(chosen.map { "Uses " + $0.name + " › " + name + ". Choose the same place on your other Macs." } ?? "Choose where to keep the host list.")
+                    .font(.callout).foregroundColor(palette.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            if !problem.isEmpty { Text(problem).foregroundColor(palette.warning).fixedSize(horizontal:false,vertical:true) }
+            HStack {
+                Button("Other folder…") { dismiss(); DispatchQueue.main.async { book.choose() } }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Enable sync") {
+                    guard let chosen else { return }
+                    if let issue = book.enable(in:chosen.url,name:name.trimmingCharacters(in:.whitespaces)) { problem = issue }
+                    else { dismiss() }
+                }
+                .buttonStyle(PaletteButton(palette:palette)).keyboardShortcut(.defaultAction)
+                .disabled(chosen == nil || !FilePath.validName(name.trimmingCharacters(in:.whitespaces)) || !book.canChoose)
+            }
+        }
+        .padding(22).frame(width:460).paletteSheet(palette)
+        .onAppear {
+            locations = SyncLocation.found()
+            chosen = locations.first
         }
     }
 }

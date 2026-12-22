@@ -56,3 +56,11 @@ final class FileBrowserMessageTests: XCTestCase {
         XCTAssertEqual(FileBrowser.explain("No such file",login:"a"),"No such file")
     }
 }
+
+final class SyncLocationTests: XCTestCase {
+    func testProviderLabels() {
+        XCTAssertEqual(SyncLocation.label("OneDrive-Company"),"OneDrive · Company")
+        XCTAssertEqual(SyncLocation.label("GoogleDrive-me@x.com"),"Google Drive · me@x.com")
+        XCTAssertEqual(SyncLocation.label("Dropbox"),"Dropbox")
+    }
+}

@@ -62,7 +62,7 @@ Profile metadata including usernames and key paths is stored unencrypted in loca
 For a smoke test, save a disposable profile, favorite it, restart Jockey, search by group and delete it. Test SSH and SFTP only against a server you administer or have permission to use.
 
 ## Optional online host sync
-1. On the first Mac, open the **Local only** menu above Local terminal. Select **Enable folder sync…**. Create a dedicated private Jockey folder inside iCloud Drive or Dropbox. Keep the folder downloaded locally.
+1. On the first Mac, open the **Local only** menu above Local terminal and select **Enable folder sync…**. Pick iCloud Drive, OneDrive, Dropbox or Google Drive (Jockey lists the ones it finds) and keep the folder name `Jockey`; Jockey creates that folder. **Other folder…** opens the system folder picker. Keep the folder downloaded locally.
 2. Wait for the provider to upload the sync JSON file. On another Mac running this version, select the same synced folder. The Mac needs read and write access. A normal local folder alone cannot sync online.
 3. Add a test host on one Mac. Use **Check now** on the second after the file arrives. Verify the address and port, edit its favorite status and check the first Mac. Remove the test entry and verify both copies disappear.
 

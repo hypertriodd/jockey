@@ -168,6 +168,7 @@ struct Workspace: View {
     @State private var tabs: [Session] = []
     @State private var serialOpen = false
     @State private var broadcastOpen = false
+    @State private var syncSetup = false
     @State private var active: UUID?
     var hosts: [Profile] { book.state.hosts }
     var visible: [Profile] {
@@ -284,7 +285,7 @@ struct Workspace: View {
             VStack(alignment:.leading,spacing:2) {
                 Menu {
                     if book.path.isEmpty {
-                        Button("Enable folder sync…") { book.choose() }
+                        Button("Enable folder sync…") { syncSetup = true }
                     } else {
                         Text(book.path)
                         Button("Check now") { book.refresh() }
@@ -432,6 +433,7 @@ struct Workspace: View {
                 add(Session(device:device,baud:baud,helper:helper))
             }
         }
+        .sheet(isPresented:$syncSetup) { SyncSetup(book:book) }
         .sheet(isPresented:$broadcastOpen) {
             Broadcast(tabs:tabs.filter { $0.isSSH })
         }

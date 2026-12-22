@@ -48,3 +48,11 @@ final class FileBrowserTests: XCTestCase {
         XCTAssertEqual(Set(SFTPBatch.listing(ls.output,folder:remote).map(\.name)),["star*","starX","a b","sub dir"])
     }
 }
+
+final class FileBrowserMessageTests: XCTestCase {
+    func testPermissionDeniedIsExplained() {
+        let text = FileBrowser.explain("dest open \"/srv/x\": Permission denied",login:"penjaga")
+        XCTAssertTrue(text.contains("penjaga") && text.contains("can't write there"))
+        XCTAssertEqual(FileBrowser.explain("No such file",login:"a"),"No such file")
+    }
+}

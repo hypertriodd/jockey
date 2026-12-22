@@ -445,8 +445,15 @@ final class FileBrowser: ObservableObject {
         let r = await client.run(lines)
         activity = nil
         terminal?.markActive()
-        if !r.ok { problem = r.message }
+        if !r.ok { problem = Self.explain(r.message,login:host.login) }
         return !r.ok
+    }
+
+    /// Adds what a server refusal means for the person.
+    static func explain(_ message: String, login: String) -> String {
+        guard message.localizedCaseInsensitiveContains("Permission denied") else { return message }
+        let who = login.isEmpty ? "Your login" : "Your login (" + login + ")"
+        return message + " — " + who + " can't write there. Choose a folder you own, such as your home folder (the house button)."
     }
 
     static func describe(_ names: [String]) -> String {

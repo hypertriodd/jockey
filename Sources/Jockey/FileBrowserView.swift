@@ -37,13 +37,19 @@ struct FileBrowserView: View {
         VStack(spacing:0) {
             header
             Rectangle().fill(palette.text.opacity(0.08)).frame(height:1)
-            HStack(spacing:0) {
-                FilePane(title:"This Mac",symbol:"laptopcomputer",path:browser.localFolder,
-                         entries:browser.localEntries,selection:$localSelection,showHidden:showHidden,palette:palette,
-                         transfer:("Upload","arrow.right",ready && idle),
-                         actions:localActions)
-                Rectangle().fill(palette.text.opacity(0.08)).frame(width:1)
-                remoteSide
+            // Each side gets exactly half: tables otherwise ask for their ideal width and
+            // push the row past the window, clipping both edges.
+            GeometryReader { geo in
+                let half = max(0,(geo.size.width - 1) / 2)
+                HStack(spacing:0) {
+                    FilePane(title:"This Mac",symbol:"laptopcomputer",path:browser.localFolder,
+                             entries:browser.localEntries,selection:$localSelection,showHidden:showHidden,palette:palette,
+                             transfer:("Upload","arrow.right",ready && idle),
+                             actions:localActions)
+                        .frame(width:half)
+                    Rectangle().fill(palette.text.opacity(0.08)).frame(width:1)
+                    remoteSide.frame(width:half)
+                }
             }
             Rectangle().fill(palette.text.opacity(0.08)).frame(height:1)
             statusBar
@@ -79,11 +85,11 @@ struct FileBrowserView: View {
             Image(systemName:"server.rack").font(.title2).foregroundColor(palette.ink)
                 .frame(width:40,height:40).background(palette.accent,in:RoundedRectangle(cornerRadius:9))
             VStack(alignment:.leading,spacing:3) {
-                Text(browser.host.title).font(.headline)
+                Text(browser.host.title).font(.headline).lineLimit(1)
                 Text("SFTP · " + (browser.host.login.isEmpty ? "" : browser.host.login + "@") + browser.host.address + ":" + browser.host.port)
-                    .font(.caption).foregroundColor(palette.secondary)
-            }
-            Spacer()
+                    .font(.caption).foregroundColor(palette.secondary).lineLimit(1).truncationMode(.middle)
+            }.layoutPriority(-1)
+            Spacer(minLength:8)
             switch browser.link {
             case .connecting:
                 ProgressView().controlSize(.small)
@@ -146,7 +152,7 @@ struct FileBrowserView: View {
                 Text(summary).foregroundColor(palette.secondary)
                 Spacer()
             }
-        }.font(.callout).padding(.horizontal,16).frame(height:34)
+        }.font(.callout).padding(.horizontal,16).padding(.vertical,7).frame(minHeight:34)
     }
 
     private var summary: String {
@@ -249,8 +255,8 @@ struct FilePane: View {
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:8) {
-                Label(title,systemImage:symbol).font(.headline)
-                Spacer()
+                Label(title,systemImage:symbol).font(.headline).lineLimit(1)
+                Spacer(minLength:8)
                 Button { actions.transfer(chosen) } label: {
                     if transfer.1 == "arrow.left" { Label(transfer.0,systemImage:transfer.1) }
                     else { HStack(spacing:4) { Text(transfer.0); Image(systemName:transfer.1) } }
@@ -262,7 +268,7 @@ struct FilePane: View {
             HStack(spacing:6) {
                 Button(action:actions.up) { Image(systemName:"chevron.up") }.help("Enclosing folder").disabled(path == "/")
                 Button(action:actions.home) { Image(systemName:"house") }.help("Home folder")
-                TextField("Path",text:$typed).textFieldStyle(.roundedBorder)
+                TextField("Path",text:$typed).textFieldStyle(.roundedBorder).frame(minWidth:60)
                     .onSubmit { actions.go(typed) }
                 Button(action:actions.refresh) { Image(systemName:"arrow.clockwise") }.help("Refresh")
                 Button(action:actions.newFolder) { Image(systemName:"folder.badge.plus") }.help("New folder")
@@ -275,15 +281,15 @@ struct FilePane: View {
                             .frame(width:16)
                         Text(e.name).lineLimit(1).truncationMode(.middle)
                     }
-                }
+                }.width(min:100)
                 TableColumn("Size") { e in
                     Text(e.kind == .folder ? "—" : ByteCountFormatter.string(fromByteCount:e.size,countStyle:.file))
                         .monospacedDigit().foregroundColor(palette.secondary)
-                }.width(min:60,ideal:80,max:110)
+                }.width(min:50,ideal:70,max:90)
                 TableColumn("Modified") { e in
-                    Text(e.modified.map { $0.formatted(date:.abbreviated,time:.shortened) } ?? "")
-                        .foregroundColor(palette.secondary)
-                }.width(min:110,ideal:150,max:200)
+                    Text(e.modified.map { $0.formatted(date:.numeric,time:.shortened) } ?? "")
+                        .foregroundColor(palette.secondary).lineLimit(1)
+                }.width(min:90,ideal:130,max:160)
             }
             .contextMenu(forSelectionType:String.self) { ids in
                 let names = visible.map(\.name).filter { ids.contains($0) }

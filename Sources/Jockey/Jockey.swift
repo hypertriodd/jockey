@@ -123,6 +123,13 @@ struct Console: NSViewRepresentable {
 
 @main
 struct JockeyApp: App {
+    init() {
+        // Typographic quotes and dashes would break commands typed into the script editor.
+        for key in ["NSAutomaticQuoteSubstitutionEnabled","NSAutomaticDashSubstitutionEnabled",
+                    "NSAutomaticTextReplacementEnabled","NSAutomaticSpellingCorrectionEnabled"] {
+            UserDefaults.standard.set(false,forKey:key)
+        }
+    }
     var body: some Scene {
         // Shown name only; the app bundle stays "Jockey" for Finder, Spotlight and the Dock.
         Window("#Jockey", id:"main") { Workspace().preferredColorScheme(.dark) }
@@ -227,15 +234,14 @@ struct Workspace: View {
         if let r = t.tunnel { startTunnels(hosts.first { $0.id == r.host.id } ?? r.host); return }
         launch(t.credential?.host, sftp:t.credential != nil && !t.isSSH)
     }
-    func fill(_ t: Session, _ credential: Credential) {
-        let h = credential.host
+    func fill(_ t: Session, _ source: PasswordSource) {
         if PasswordGate.enabled {
             // Touch ID replaces the confirmation dialog; the person still presses Return.
             Task { @MainActor in
-                guard credential.exists else { noSavedPassword(); return }
-                guard await PasswordGate.shared.authorize("fill the saved password for " + h.login + "@" + h.address + " into the terminal"),
+                guard source.secret.exists else { noSavedPassword(source); return }
+                guard await PasswordGate.shared.authorize("fill " + source.name + " into the terminal"),
                       active == t.id else { return }
-                guard let data = try? credential.read() else { noSavedPassword(); return }
+                guard let data = try? source.secret.read() else { noSavedPassword(source); return }
                 t.view.send(source:t.view,data:ArraySlice(data))
                 t.view.window?.makeFirstResponder(t.view)
             }
@@ -243,20 +249,20 @@ struct Workspace: View {
         }
         let prompt = NSAlert()
         prompt.messageText = "Fill the password prompt?"
-        prompt.informativeText = h.login + "@" + h.address + "  port " + h.port + "\nOnly fill a verified SSH password prompt. A shell or other program could display or log the password. Press Return yourself."
+        prompt.informativeText = source.detail + "\nOnly fill a verified password prompt. A shell or other program could display or log the password. Press Return yourself."
         prompt.addButton(withTitle:"Fill password")
         prompt.addButton(withTitle:"Cancel")
         guard prompt.runModal() == .alertFirstButtonReturn, active == t.id else { return }
         do {
-            let data = try credential.read()
+            let data = try source.secret.read()
             t.view.send(source:t.view,data:ArraySlice(data))
             t.view.window?.makeFirstResponder(t.view)
-        } catch { noSavedPassword() }
+        } catch { noSavedPassword(source) }
     }
-    func noSavedPassword() {
+    func noSavedPassword(_ source: PasswordSource) {
         let alert = NSAlert()
-        alert.messageText = "No accessible password for this connection"
-        alert.informativeText = "Edit this host to save a password or allow Keychain access."
+        alert.messageText = "No accessible password"
+        alert.informativeText = source.missing
         alert.runModal()
     }
     /// Closes remote tabs with no typing and no output for the chosen time.

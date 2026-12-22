@@ -8,6 +8,7 @@ enum SessionAction: String, CaseIterable, Identifiable {
     case ask = "Ask AI"
     case duplicate = "Duplicate Session"
     case fill = "Fill Password"
+    case scripts = "Scripts"
     case close = "Close Session"
 
     var id: String { rawValue }

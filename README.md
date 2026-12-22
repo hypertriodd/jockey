@@ -117,6 +117,8 @@ Enter a username and password in the host editor to save a password to the local
 
 **Fill password.** Only use Fill password when you have verified the SSH destination and see its password prompt. Confirm, then press Return. This sends text directly to the terminal, which can expose it if used at a shell or untrusted prompt. Passwords with control characters are unsupported. Key passphrases still use SSH prompts or the SSH agent.
 
+**Named passwords.** Open the arrow next to Fill Password and choose **Manage passwords…** to save any number of passwords, each with a name you can change at any time (for example `sudo · web servers`). They appear in the Fill Password menu of every terminal tab, including local shells, and use the same Touch ID check, or the same confirmation when Touch ID is off. Jockey types the password without Return and never fills a named password by itself. Passwords are stored in this Mac's Keychain; only their names are in preferences. Neither is synced.
+
 Forget saved password removes the current destination's local entry immediately. Use it before deleting a host or changing its details. Old entries including those for remotely deleted hosts may remain in Keychain Access under Jockey. Rebuilds may prompt for Keychain authorization.
 
 ### Mac verification
@@ -175,11 +177,20 @@ Connection timeout covers the initial connection and SSH handshake. The keepaliv
 
 SSH, SFTP and SCP tabs close by themselves after 5 minutes with no typing and no output, so a forgotten tab does not keep a connection open. Choose Never, 5, 15, 30, 60 or 120 minutes from **Idle close** at the bottom of the sidebar or in Settings (⌘,); the setting is saved on this Mac and applies to all hosts. Program output counts as activity, so `tail -f`, `top` or a running copy keep the tab open; SSH keepalive probes do not. A banner appears over the terminal a minute before closing; choose **Keep open** or type anything to reset the timer. Closing ends the connection like Close Session, so unsaved work in a remote editor is lost. Local shells and serial consoles never close automatically. After the Mac sleeps longer than the limit, remote tabs close on wake.
 
+## Scripts
+
+Choose **Scripts ▸ Manage scripts…** in the session toolbar to save named scripts, then pick one from the Scripts menu to type it into the current SSH, local or serial tab. Be at an empty shell prompt first: the text goes to whichever program is in front.
+
+- By default the script is typed and you press Return. **Press Return automatically** runs it as soon as you choose it; those scripts show ⏎ in the menu.
+- One line is typed as is, so `cd` or `export` affects the open shell. Several lines are sent as a single `bash -c '…'` command (bash must be installed on the server), so a `sudo` password prompt cannot swallow the following lines and `exit` does not end your session. `cd` and `export` in such a script end with it.
+- When sudo asks for a password, use Fill Password.
+- Scripts are saved unencrypted in this Mac's preferences and are not synced. Keep passwords out of them.
+
 ## Host groups and scrollback
 
 Use the Group field in a host editor to enter a new folder name or choose one that exists. Expand or collapse each group with its chevron. The plus button creates a host in that group. Use the host menu to move an entry. Search displays matches across groups and clearing it restores the previous collapse state.
 
-Scroll normally using the terminal's native trackpad or mouse handling. Scrollback (Shift-Command-F) opens a frozen view of retained text in the active buffer. Filter lines, jump to Top or Bottom and copy results. To refresh, close and reopen. Full-screen tools may use a separate buffer. Do not copy private output to a shared clipboard.
+Scroll with the trackpad or mouse wheel. In full-screen programs such as vi, less or top, scrolling sends the arrow keys, so the cursor or page moves. Programs that turn on mouse support (vim with `mouse=a`, tmux, htop) get real wheel events. Scrollback (Shift-Command-F) opens a frozen view of retained text in the active buffer. Filter lines, jump to Top or Bottom and copy results. To refresh, close and reopen. Full-screen tools may use a separate buffer. Do not copy private output to a shared clipboard.
 
 ## Sidebar (1.16)
 
@@ -189,11 +200,11 @@ To check the layout on macOS, open a local shell and print its process ID with e
 
 ## Session toolbar (1.17)
 
-Copy, Paste, Export, Scrollback, Ask AI, Duplicate Session, Fill Password and Close Session share one row directly below the tabs. Narrow windows show icons with tooltips. Fill Password appears for remote connections with a username. Scrollback (Shift-Command-F) and Close Session (Shift-Command-W) keep their shortcuts. The saved command bar, suggestions and pinned shortcuts are removed. Previous local command preferences are untouched.
+Copy, Paste, Export, Scrollback, Ask AI, Duplicate Session, Fill Password, Scripts and Close Session share one row directly below the tabs. Narrow windows show icons with tooltips. Fill Password offers the host's own password for connections with a username, and named passwords in every tab. Scripts appears in SSH, local and serial tabs. Scrollback (Shift-Command-F) and Close Session (Shift-Command-W) keep their shortcuts. The saved command bar, suggestions and pinned shortcuts are removed. Previous local command preferences are untouched.
 
 ## Toolbar order and selected text (1.19)
 
-Drag a toolbar action onto another to move it to that position. Alternatively, click the sliders icon at the end of the toolbar. Drag rows or use the arrows and choose Done. Restore defaults returns all actions to their original positions. The order is shared across tabs and saved locally. Fill Password is hidden for sessions without a configured username.
+Drag a toolbar action onto another to move it to that position. Alternatively, click the sliders icon at the end of the toolbar. Drag rows or use the arrows and choose Done. Restore defaults returns all actions to their original positions. The order is shared across tabs and saved locally.
 
 Highlight an excerpt in the terminal and click Ask AI. The preview starts with “Check this and analyze:” and the selected text. Change the question or redact the excerpt, then choose Send. The reviewed text is quoted in a separate content block. No screenshot or surrounding output is automatically attached. Up to four previous exchanges from the same tab and provider may accompany the question. Clear chat beforehand to omit previous exchanges. An unsent chat draft is preserved. With no selection, Ask AI opens ordinary chat. The dropdown also offers plain chat regardless of selection.
 

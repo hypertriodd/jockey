@@ -8,14 +8,18 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
     private var process: LocalProcess?
     private var relay: ProcessRelay?
     var running: Bool { relay?.exited == false }
+    /// Trackpad travel not yet sent to a full-screen program (see ScrollWheel.swift).
+    var wheelCarry: CGFloat = 0
 
     override init(frame: CGRect) {
         super.init(frame:frame)
         terminalDelegate = self
+        _ = Self.wheelMonitor
     }
     required init?(coder: NSCoder) {
         super.init(coder:coder)
         terminalDelegate = self
+        _ = Self.wheelMonitor
     }
 
     static func environment(_ base: [String:String]) -> [String:String] {

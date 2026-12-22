@@ -49,6 +49,7 @@ final class FileBrowserTests: XCTestCase {
     }
 }
 
+@MainActor
 final class FileBrowserMessageTests: XCTestCase {
     func testPermissionDeniedIsExplained() {
         let text = FileBrowser.explain("dest open \"/srv/x\": Permission denied",login:"penjaga")

@@ -7,7 +7,7 @@ struct Credential {
         let oldID = (UserDefaults.standard.dictionary(forKey:"legacyCredentialIDs") as? [String:String])?[host.id.uuidString]
         return [oldID == nil ? "personal" : "team",oldID ?? host.id.uuidString,host.login,host.address,host.port].joined(separator:"|")
     }
-    private var item: LocalSecret {
+    var item: LocalSecret {
         LocalSecret(service:"local.cove.ssh.password",account:account,label:"Jockey · " + host.login + "@" + host.address)
     }
     func write(_ password: String) throws { try item.write(password) }
@@ -41,6 +41,10 @@ struct LocalSecret {
             item[kSecAttrLabel as String] = label
             try check(SecItemAdd(item as CFDictionary,nil))
         } else { try check(result) }
+    }
+    /// Changes the name shown in Keychain Access; the password is not read.
+    func relabel() {
+        _ = SecItemUpdate(query as CFDictionary,[kSecAttrLabel as String:label] as CFDictionary)
     }
     func remove() throws {
         let result = SecItemDelete(query as CFDictionary)

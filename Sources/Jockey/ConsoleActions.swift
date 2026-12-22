@@ -7,8 +7,12 @@ import UniformTypeIdentifiers
 struct ConsoleActions: View {
     let session: Session
     let duplicate: () -> Void
-    let fill: (Credential) -> Void
+    let fill: (PasswordSource) -> Void
     let close: () -> Void
+    @ObservedObject private var passwords = PasswordLibrary.shared
+    @ObservedObject private var library = ScriptLibrary.shared
+    @State private var managePasswords = false
+    @State private var manageScripts = false
     @State private var showHistory = false
     @State private var history = ""
     @State private var listener: Any?
@@ -23,7 +27,27 @@ struct ConsoleActions: View {
     @State private var target: SessionAction?
     private var order: [SessionAction] { SessionAction.decode(stored) }
     private var visible: [SessionAction] {
-        order.filter { $0 != .fill || session.credential?.host.login.isEmpty == false }
+        // Scripts are for shells: SSH, local and serial tabs, not SFTP or transfers.
+        order.filter { $0 != .scripts || session.isSSH || session.credential == nil }
+    }
+    /// The host's own login password, when the host has a username.
+    private var login: Credential? {
+        session.credential.flatMap { $0.host.login.isEmpty ? nil : $0 }
+    }
+    @ViewBuilder private var passwordItems: some View {
+        if let login {
+            Button("Host login · " + login.host.login + "@" + login.host.address) { fill(PasswordSource(login)) }
+            Divider()
+        }
+        ForEach(passwords.items) { item in Button(item.title) { fill(PasswordSource(item)) } }
+        if !passwords.items.isEmpty { Divider() }
+        Button("Manage passwords…") { managePasswords = true }
+    }
+    private func type(_ script: Script) {
+        guard script.problem == nil, session.view.running else { NSSound.beep(); return }
+        let view = session.view
+        view.send(source:view,data:Array(script.input(bracketed:view.getTerminal().bracketedPasteMode).utf8)[...])
+        view.window?.makeFirstResponder(view)
     }
 
     @ViewBuilder private func control(_ item: SessionAction) -> some View {
@@ -60,10 +84,26 @@ struct ConsoleActions: View {
                 .disabled(session.isSerial)
                 .help(session.isSerial ? "A serial device can only be opened once." : "Open a new connection with these settings")
         case .fill:
-            if let credential = session.credential {
-                Button { fill(credential) } label: { Label("Fill Password",systemImage:"key") }
-                    .help("Fill password at a verified password prompt")
+            if let login {
+                HStack(spacing:4) {
+                    Button { fill(PasswordSource(login)) } label: { Label("Fill Password",systemImage:"key") }
+                        .help("Fill this host's password at a verified password prompt")
+                    Menu { passwordItems } label: { Image(systemName:"chevron.down") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Choose another password")
+                }
+            } else {
+                Menu { passwordItems } label: { Label("Fill Password",systemImage:"key") }
+                    .fixedSize().help("Fill a saved password at a verified password prompt")
             }
+        case .scripts:
+            Menu {
+                ForEach(library.scripts) { script in
+                    Button(script.title + (script.run ? " ⏎" : "")) { type(script) }.disabled(script.problem != nil)
+                }
+                if !library.scripts.isEmpty { Divider() }
+                Button("Manage scripts…") { manageScripts = true }
+            } label: { Label("Scripts",systemImage:"scroll") }
+                .fixedSize().help("Type a saved script into this terminal (⏎ runs immediately)")
         case .close:
             Button(action:close) { Label("Close Session",systemImage:"xmark.circle") }
                 .keyboardShortcut("w",modifiers:[.command,.shift])
@@ -101,6 +141,8 @@ struct ConsoleActions: View {
         .frame(maxWidth:.infinity,alignment:.leading)
         .padding(.horizontal,14).padding(.vertical,8)
         .sheet(isPresented:$customize) { ToolbarOrderEditor(stored:$stored) }
+        .sheet(isPresented:$managePasswords) { PasswordManager(library:passwords) }
+        .sheet(isPresented:$manageScripts) { ScriptManager(library:library) }
         .sheet(isPresented:$showHistory,onDismiss:{ history = "" }) {
             HistoryReader(text:history)
         }

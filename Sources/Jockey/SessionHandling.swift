@@ -38,6 +38,11 @@ struct TimingPanel: View {
                     host.missedProbes = nil
                 }
             }
+            Divider()
+            Toggle("Allow legacy algorithms",isOn:Binding(
+                get:{ host.legacyAlgorithms == true },set:{ host.legacyAlgorithms = $0 ? true : nil }))
+            Text("For old routers and switches that fail with “no matching key exchange method found”, or the same message for a host key type or cipher. Allows weak SHA-1 and CBC algorithms for this host only. Leave it off unless the host needs it.")
+                .font(.callout).fixedSize(horizontal:false,vertical:true)
         }.padding(.vertical,8)
     }
 }

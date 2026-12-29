@@ -21,4 +21,18 @@ final class SessionHandlingTests: XCTestCase {
         h.connectSeconds = -1
         XCTAssertFalse(h.valid)
     }
+    func testLegacyAlgorithms() throws {
+        var h = Profile(address:"192.0.2.10",login:"admin")
+        XCTAssertFalse(h.arguments(sftp:false).contains { $0.contains("sha1") || $0.contains("ssh-rsa") })
+        h.legacyAlgorithms = true
+        for transfer in [false,true] {
+            XCTAssertEqual(h.arguments(sftp:transfer),
+                           [transfer ? "-P" : "-p","22"] + Profile.legacyOptions + ["--","admin@192.0.2.10"])
+        }
+        // "+" keeps OpenSSH's stronger defaults first.
+        for option in Profile.legacyOptions where option != "-o" { XCTAssertTrue(option.contains("=+")) }
+        let job = FileTransfer(host:h,local:"/tmp/a",remote:"/tmp/b")
+        XCTAssertTrue(try XCTUnwrap(job.arguments).contains("HostKeyAlgorithms=+ssh-rsa"))
+        XCTAssertEqual(try JSONDecoder().decode(Profile.self,from:JSONEncoder().encode(h)),h)
+    }
 }

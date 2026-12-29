@@ -9,6 +9,15 @@ struct Profile: Identifiable, Codable, Equatable {
     var missedProbes: Int?
     /// Saved port forwards; nil when there are none (older saved hosts have no such key).
     var tunnels: [Tunnel]?
+    /// True when this host may use `legacyOptions`; nil when off (older saved hosts have no such key).
+    var legacyAlgorithms: Bool?
+    /// Adds what old routers and switches need after OpenSSH's own defaults, so a server
+    /// that offers something stronger still gets it.
+    static let legacyOptions = [
+        "-o","KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1",
+        "-o","HostKeyAlgorithms=+ssh-rsa",
+        "-o","PubkeyAcceptedAlgorithms=+ssh-rsa",
+        "-o","Ciphers=+aes256-cbc,aes192-cbc,aes128-cbc,3des-cbc"]
     var timingValid: Bool {
         (1...600).contains(connectSeconds ?? 15) &&
         (0...3600).contains(probeSeconds ?? 30) &&
@@ -33,6 +42,7 @@ struct Profile: Identifiable, Codable, Equatable {
             a += ["-o","ServerAliveInterval=" + String(SSHKeepalive.interval),
                   "-o","ServerAliveCountMax=" + String(SSHKeepalive.missed)]
         }
+        if legacyAlgorithms == true { a += Self.legacyOptions }
         let host = sftp && address.contains(":") ? "[" + address + "]" : address
         let destination = (login.isEmpty ? "" : login + "@") + host
         return a + ["--", destination]

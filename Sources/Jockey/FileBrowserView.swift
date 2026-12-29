@@ -193,6 +193,10 @@ struct FileBrowserView: View {
                 ProgressView().controlSize(.small)
                 Text(activity + "…").lineLimit(1).truncationMode(.middle)
                 Spacer()
+                if let progress = browser.progress {
+                    if let fraction = progress.fraction { ProgressView(value:fraction).frame(width:140) }
+                    Text(progress.text).monospacedDigit().foregroundColor(palette.secondary).lineLimit(1).layoutPriority(1)
+                }
                 Button("Cancel") { browser.cancelActivity() }
             } else if let problem = browser.problem {
                 Image(systemName:"exclamationmark.triangle").foregroundColor(palette.warning)

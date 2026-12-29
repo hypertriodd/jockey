@@ -217,6 +217,11 @@ final class SFTPClient: @unchecked Sendable {
         }
     }
 
+    /// Local files that running transfers have open, and how far each was read.
+    func openFiles() -> [OpenFile] {
+        lock.withLock { running.filter(\.isRunning).map(\.processIdentifier) }.flatMap(OpenFile.list)
+    }
+
     /// Stops every running transfer or listing.
     func cancel() {
         lock.withLock { for p in running where p.isRunning { p.terminate() } }
@@ -264,6 +269,8 @@ final class FileBrowser: ObservableObject {
     @Published private(set) var localEntries: [FileEntry] = []
     /// What is running now, such as "Uploading report.pdf".
     @Published private(set) var activity: String?
+    /// How far the running upload or download is; nil until known.
+    @Published private(set) var progress: TransferProgress?
     @Published var problem: String?
 
     /// Extra ssh options for the login, used by tests only.
@@ -421,7 +428,7 @@ final class FileBrowser: ObservableObject {
             problem = "A name contains characters Jockey can't send safely."
             return
         }
-        await perform("Uploading " + Self.describe(paths.map { ($0 as NSString).lastPathComponent }),lines)
+        await perform("Uploading " + Self.describe(paths.map { ($0 as NSString).lastPathComponent }),lines) { await $0.followUpload(paths) }
         await listRemote(keepProblem:true)
     }
 
@@ -432,7 +439,10 @@ final class FileBrowser: ObservableObject {
             problem = "A name contains characters Jockey can't receive safely."
             return
         }
-        await perform("Downloading " + Self.describe(paths.map { ($0 as NSString).lastPathComponent }),lines)
+        let names = paths.map { ($0 as NSString).lastPathComponent }
+        let entries = remoteEntries.filter { paths.contains(FilePath.join(remoteFolder,$0.name)) }
+        let plan = DownloadPlan(names:names,into:localFolder)
+        await perform("Downloading " + Self.describe(names),lines) { await $0.followDownload(plan,paths:paths,entries:entries) }
         reloadLocal()
     }
 
@@ -440,15 +450,58 @@ final class FileBrowser: ObservableObject {
 
     /// Runs a batch, showing `label` meanwhile. Returns true when it failed.
     @discardableResult
-    private func perform(_ label: String, _ lines: [String]) async -> Bool {
+    private func perform(_ label: String, _ lines: [String], follow: ((FileBrowser) async -> Void)? = nil) async -> Bool {
         activity = label
         problem = nil
         terminal?.markActive()
+        let meter = follow.map { follow in Task { await follow(self) } }
         let r = await client.run(lines)
+        meter?.cancel()
+        progress = nil
         activity = nil
         terminal?.markActive()
         if !r.ok { problem = Self.explain(r.message,login:host.login) }
         return !r.ok
+    }
+
+    /// Updates `progress` twice a second until cancelled.
+    private func followUpload(_ paths: [String]) async {
+        let plan = await Task.detached(priority:.utility) { UploadPlan(paths:paths) }.value
+        guard plan.total > 0 else { return }
+        var meter = TransferProgress(total:plan.total)
+        while !Task.isCancelled {
+            if let done = plan.done(client.openFiles()) {
+                meter.update(done,at:ProcessInfo.processInfo.systemUptime)
+                progress = meter
+            }
+            try? await Task.sleep(nanoseconds:500_000_000)
+        }
+    }
+
+    /// Updates `progress` twice a second until cancelled. The size of plain files is already
+    /// listed; folders are listed on the server while the download runs.
+    private func followDownload(_ plan: DownloadPlan, paths: [String], entries: [FileEntry]) async {
+        let files = entries.filter { $0.kind == .file }.reduce(Int64(0)) { $0 + $1.size }
+        let folders = entries.filter { $0.kind == .folder }.map(\.name)
+        // A link's listed size is its own, not that of the file it points to.
+        let known = entries.count == paths.count && !entries.contains { $0.kind == .link }
+        var meter = TransferProgress(total:known && folders.isEmpty ? files : nil)
+        var sizing: Task<Void,Never>?
+        var measured: Int64?
+        if known && !folders.isEmpty {
+            let targets = paths.filter { folders.contains(($0 as NSString).lastPathComponent) }
+            let client = self.client
+            sizing = Task { measured = await DownloadPlan.size(ofFolders:targets,client:client).map { $0 + files } }
+        }
+        defer { sizing?.cancel() }
+        while !Task.isCancelled {
+            let done = await Task.detached(priority:.utility) { plan.done() }.value
+            guard !Task.isCancelled else { return }
+            if meter.total == nil { meter.total = measured }
+            meter.update(done,at:ProcessInfo.processInfo.systemUptime)
+            if done > 0 { progress = meter }
+            try? await Task.sleep(nanoseconds:500_000_000)
+        }
     }
 
     /// Adds what a server refusal means for the person.

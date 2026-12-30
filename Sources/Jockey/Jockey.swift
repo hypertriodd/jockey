@@ -128,6 +128,17 @@ struct Console: NSViewRepresentable {
     func updateNSView(_ view: SessionTerminal, context: Context) {}
 }
 
+enum AppVersion {
+    /// "Version 1.40", or nil when run outside the app bundle, as in tests.
+    static let label = (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String).map { "Version " + $0 }
+
+    /// The standard About panel, with the icon, version and build number.
+    @MainActor static func showAbout() {
+        NSApp.activate(ignoringOtherApps:true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+}
+
 @main
 struct JockeyApp: App {
     init() {
@@ -141,7 +152,12 @@ struct JockeyApp: App {
         // Shown name only; the app bundle stays "Jockey" for Finder, Spotlight and the Dock.
         Window("#Jockey", id:"main") { Workspace().preferredColorScheme(.dark) }
             .defaultSize(width:1080,height:680)
-            .commands { CommandGroup(replacing: .newItem) {} }
+            .commands {
+                CommandGroup(replacing: .newItem) {}
+                CommandGroup(after: .help) {
+                    Button("About Jockey") { AppVersion.showAbout() }
+                }
+            }
         Settings { JockeySettings().preferredColorScheme(.dark) }
     }
 }
@@ -406,6 +422,10 @@ struct Workspace: View {
                 }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
                     .help("Close SSH, SFTP and SCP tabs after this long with no typing and no output")
             }.buttonStyle(SidebarRow(palette:palette))
+            if let version = AppVersion.label {
+                Button(version) { AppVersion.showAbout() }
+                    .buttonStyle(.plain).font(.caption).foregroundColor(palette.secondary).help("About Jockey")
+            }
         }.padding(18).background(palette.sidebar)
     }
 

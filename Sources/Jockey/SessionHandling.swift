@@ -50,8 +50,10 @@ struct TimingPanel: View {
 @MainActor
 struct SessionTab: View {
     let session: Session
+    @ObservedObject var terminal: SessionTerminal
     let selected: Bool
     let select: () -> Void
+    let reconnect: () -> Void
     let duplicate: () -> Void
     let close: () -> Void
     @AppStorage("appearance.palette") private var palette: WorkPalette = .blueGrey
@@ -64,6 +66,10 @@ struct SessionTab: View {
         .buttonStyle(.plain).padding(9)
         .background(selected ? palette.accent.opacity(0.18) : Color.clear,in:RoundedRectangle(cornerRadius:7))
         .contextMenu {
+            // Not for transfers: running one again would repeat the copy.
+            if terminal.ended && session.transfer == nil {
+                Button("Reconnect",action:reconnect)
+            }
             Button("Duplicate Session",action:duplicate).disabled(session.isSerial)
             Button("Close session",action:close)
         }

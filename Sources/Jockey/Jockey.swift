@@ -18,6 +18,9 @@ final class Session: Identifiable {
     let tunnel: TunnelRun?
     var tabName: String
     let credential: Credential?
+    /// Starts the same shell, SFTP or serial connection again in this terminal.
+    /// Nil for transfers, file browsers and tunnels.
+    private(set) var restart: (() -> Void)?
     let view: SessionTerminal = {
         let terminal = SessionTerminal(frame:NSRect(x:0,y:0,width:800,height:500))
         WorkPalette.saved.apply(to:terminal)
@@ -33,7 +36,8 @@ final class Session: Identifiable {
         title = device + " · " + String(baud)
         isSSH = false
         credential = nil
-        view.start(executable:helper,args:[device,String(baud)])
+        restart = { [unowned self] in view.start(executable:helper,args:[device,String(baud)]) }
+        restart?()
     }
     init(transfer job: FileTransfer, arguments: [String]) {
         transfer = job
@@ -93,9 +97,12 @@ final class Session: Identifiable {
         credential = host.map { Credential(host:$0) }
         title = (sftp ? "SFTP · " : "") + (host?.title ?? "Local shell")
         tabName = title
-        armPasswordLogin()
-        view.start(executable: host == nil ? "/bin/zsh" : (sftp ? "/usr/bin/sftp" : "/usr/bin/ssh"),
-                   args: host.map { $0.arguments(sftp:sftp,keepalive:SSHKeepalive.needed(for:$0)) } ?? ["-l"])
+        restart = { [unowned self] in
+            armPasswordLogin()
+            view.start(executable: host == nil ? "/bin/zsh" : (sftp ? "/usr/bin/sftp" : "/usr/bin/ssh"),
+                       args: host.map { $0.arguments(sftp:sftp,keepalive:SSHKeepalive.needed(for:$0)) } ?? ["-l"])
+        }
+        restart?()
     }
     /// Answers the first OpenSSH password prompt with the password saved for this host, if any.
     private func armPasswordLogin() {
@@ -233,6 +240,29 @@ struct Workspace: View {
         if let b = t.browser { browse(b.host); return }
         if let r = t.tunnel { startTunnels(hosts.first { $0.id == r.host.id } ?? r.host); return }
         launch(t.credential?.host, sftp:t.credential != nil && !t.isSSH)
+    }
+    /// Connects an ended session again in its own tab. Terminals keep their scrollback.
+    func reconnect(_ t: Session) {
+        guard !t.view.running, let index = tabs.firstIndex(where: { $0.id == t.id }) else { return }
+        if let restart = t.restart {
+            restart()
+            active = t.id
+            t.view.window?.makeFirstResponder(t.view)
+            return
+        }
+        let fresh: Session
+        if let b = t.browser {
+            fresh = Session(browse:b.host)
+        } else if let r = t.tunnel {
+            let host = hosts.first { $0.id == r.host.id } ?? r.host
+            guard host.valid, (host.tunnels ?? []).contains(where:\.valid) else { NSSound.beep(); return }
+            fresh = Session(tunnels:host)
+        } else { return }
+        fresh.tabName = t.tabName
+        t.browser?.shutdown()
+        t.chat.cancel()
+        tabs[index] = fresh
+        active = fresh.id
     }
     func fill(_ t: Session, _ source: PasswordSource) {
         if PasswordGate.enabled {
@@ -384,12 +414,12 @@ struct Workspace: View {
             if let t = tabs.first(where: { $0.id == active }), let b = t.browser {
                 tabBar
                 FileBrowserView(browser:b,session:t,palette:palette,
-                                reconnect:{ duplicate(t); close(t) },close:{ close(t) }).id(t.id)
+                                reconnect:{ reconnect(t) },close:{ close(t) }).id(t.id)
                     .overlay(alignment:.top) { idleBanner(t) }
             } else if let t = tabs.first(where: { $0.id == active }), let r = t.tunnel {
                 tabBar
                 TunnelView(run:r,session:t,palette:palette,
-                           reconnect:{ duplicate(t); close(t) },close:{ close(t) }).id(t.id)
+                           reconnect:{ reconnect(t) },close:{ close(t) }).id(t.id)
             } else if let t = tabs.first(where: { $0.id == active }) {
                 tabBar
                 ConsoleActions(session:t,duplicate:{ duplicate(t) },
@@ -523,7 +553,8 @@ struct Workspace: View {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack {
                     ForEach(tabs) { t in
-                        SessionTab(session:t,selected:active == t.id,select:{ active = t.id },
+                        SessionTab(session:t,terminal:t.view,selected:active == t.id,select:{ active = t.id },
+                                   reconnect:{ reconnect(t) },
                                    duplicate:{ duplicate(t) },close:{ close(t) }).id(t.id)
                     }
                 }.padding(6)

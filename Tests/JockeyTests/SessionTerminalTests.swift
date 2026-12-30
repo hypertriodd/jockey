@@ -39,6 +39,19 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(reads,1)
     }
 
+    func testRestartKeepsOutputAndResetsModes() async throws {
+        let view = terminal()
+        view.start(executable:"/bin/sh",args:["-c","echo first; printf '\\033[?2004h\\033[?1049h'"])
+        XCTAssertFalse(view.ended)
+        try await waitFor { view.ended && !view.getTerminal().buffer.isReflowEnabled }
+        view.start(executable:"/bin/sh",args:["-c","echo second; sleep 1"])
+        XCTAssertFalse(view.ended)
+        XCTAssertTrue(view.running)
+        try await waitFor { self.text(view).contains("second") }
+        XCTAssertTrue(text(view).contains("first"))
+        XCTAssertFalse(view.getTerminal().bracketedPasteMode)
+        try await waitFor { view.ended }
+    }
     func testIdlePolicyDefaultsToFiveMinutes() {
         XCTAssertEqual(IdlePolicy.defaultMinutes,5)
         XCTAssertNil(IdlePolicy.limit(minutes:0))

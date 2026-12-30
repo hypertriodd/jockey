@@ -129,6 +129,7 @@ Test saved password login on A against your test SSH server, forget the password
 - **Copy and Paste**. Select terminal text and use Copy or Command-C. Paste with Command-V or Paste. Focus the terminal first when using shortcuts. Pasted newlines may execute immediately.
 - **Export**. Save a PNG of the current viewport or a UTF-8 text file of the active buffer including its retained scrollback. Neither option records future output. Check for sensitive information before sharing.
 - **Duplicate Session**. Press Command-D, click the toolbar button or right-click a tab. SSH, SFTP and local shells start fresh in a numbered tab. The original tab keeps running. This reuses connection settings. It does not replay commands or copy remote process state, the working directory or scrollback. A serial port stays exclusive to one tab.
+- **Reconnect**. When a session has disconnected, right-click its tab and choose Reconnect. SSH, SFTP, local and serial tabs connect again in the same tab, below the earlier output. File browser and tunnel tabs start fresh in place. The option is hidden while a session is running and for one-file transfers.
 - Existing profiles open as regular SSH connections. Obsolete session settings are ignored.
 
 ### Verify on Mac

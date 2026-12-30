@@ -4,10 +4,12 @@ import SwiftTerm
 /// A terminal view connected to a local process. Used instead of SwiftTerm's
 /// LocalProcessTerminalView, which lets remote output replace the Mac clipboard
 /// (OSC 52), opens links of any URL scheme and cannot end its child process.
-final class SessionTerminal: TerminalView, TerminalViewDelegate {
+final class SessionTerminal: TerminalView, TerminalViewDelegate, ObservableObject {
     private var process: LocalProcess?
     private var relay: ProcessRelay?
     var running: Bool { relay?.exited == false }
+    /// The program has exited, such as after a lost connection. Published for the tab's menu.
+    @Published private(set) var ended = false
     /// Trackpad travel not yet sent to a full-screen program (see ScrollWheel.swift).
     var wheelCarry: CGFloat = 0
 
@@ -30,14 +32,31 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         return env
     }
 
+    /// Modes a program can leave behind when its connection drops: alternate screen, mouse
+    /// reporting, bracketed paste, hidden cursor, scroll region and similar. Scrollback stays.
+    private static let resetModes = "\u{18}\u{1b}[?1049l\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1004l"
+        + "\u{1b}[?1006l\u{1b}[?2004l\u{1b}[=0u\u{1b}[?1l\u{1b}>\u{1b}[4l\u{1b}[?6l\u{1b}[?7h"
+        + "\u{1b}7\u{1b}[r\u{1b}8\u{1b}(B\u{1b}[0m\u{1b}[?25h"
+
+    /// Starts the program, or starts a new one below the old output once the last has exited.
     func start(executable: String, args: [String]) {
-        guard process == nil else { return }
+        guard !running else { return }
+        if process != nil {
+            // Leaving an alternate screen that is not in use would move the cursor.
+            let reset = !getTerminal().buffer.isReflowEnabled
+                ? Self.resetModes : Self.resetModes.replacingOccurrences(of:"\u{1b}[?1049l",with:"")
+            feed(text:reset + "\r\n")
+            process = nil
+        }
+        recentOutput = []
+        markActive()    // otherwise a long-disconnected tab would close as idle at once
         let relay = ProcessRelay(view:self)
         let child = LocalProcess(delegate:relay)
         let env = Self.environment(ProcessInfo.processInfo.environment).map { $0.key + "=" + $0.value }
         child.startProcess(executable:executable,args:args,environment:env)
         guard child.running else {
             relay.exited = true
+            ended = true
             feed(text:"Could not start " + executable + "\r\n")
             return
         }
@@ -47,6 +66,11 @@ final class SessionTerminal: TerminalView, TerminalViewDelegate {
         relay.process = child
         process = child
         self.relay = relay
+        ended = false
+    }
+    fileprivate func isCurrent(_ relay: ProcessRelay) -> Bool { self.relay === relay }
+    fileprivate func exited(_ relay: ProcessRelay) {
+        if isCurrent(relay) { ended = true }
     }
 
     /// Hangs up the whole process group, as closing a terminal window does.
@@ -230,12 +254,15 @@ private final class ProcessRelay: LocalProcessDelegate {
     func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
         exited = true
         process = nil
+        MainActor.assumeIsolated { view?.exited(self) }
     }
     func dataReceived(slice: ArraySlice<UInt8>) {
         MainActor.assumeIsolated {
-            view?.feed(byteArray:slice)
-            view?.markActive()
-            view?.watchForPasswordPrompt(slice)
+            // Late output from before a reconnect must not mix with the new connection.
+            guard let view, view.isCurrent(self) else { return }
+            view.feed(byteArray:slice)
+            view.markActive()
+            view.watchForPasswordPrompt(slice)
         }
     }
     func getWindowSize() -> winsize {
